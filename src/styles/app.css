@@ -1034,6 +1034,14 @@ body {
     border: 1px solid #9ca3af;
     break-inside: avoid;
   }
+  .dept-winner,
+  .dept-winner-text,
+  .dept-win-badge,
+  .dept-leader-chip.active,
+  .dept-leader-score {
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
+  }
   /* QRポスター印刷時はメイン画面を隠しポスターのみ印刷 */
   body.qr-print-active .main-content {
     display: none !important;
@@ -1435,8 +1443,13 @@ body {
 }
 
 .mini-score-cell.zeroed {
-  background: var(--danger-bg);
-  border-color: #fca5a5;
+  background: #f3f4f6;
+  border: 1px dashed #9ca3af;
+}
+
+.mini-score-cell.dept-winner {
+  background: #fef2f2;
+  border: 1.5px solid #ef4444;
 }
 
 .mini-score-cell:disabled {
@@ -1462,7 +1475,15 @@ body {
 }
 
 .mini-score-cell.zeroed .mini-cell-val {
-  color: var(--danger-red);
+  color: #6b7280;
+}
+
+.mini-score-cell.dept-winner .mini-cell-label {
+  color: #991b1b;
+}
+
+.mini-score-cell.dept-winner .mini-cell-val {
+  color: #dc2626;
 }
 
 /* 進行・出走順モード */
@@ -1702,8 +1723,100 @@ body {
 }
 
 .matrix-cell-btn.zeroed {
-  color: var(--danger-red);
-  background: var(--danger-bg);
+  color: #6b7280;
+  background: #f3f4f6;
+  border: 1px dashed #9ca3af;
+}
+
+.matrix-cell-btn.dept-winner {
+  color: #dc2626;
+  background: #fef2f2;
+  border: 1.5px solid #ef4444;
+  font-weight: 900;
+}
+
+/* 部門賞バッジ・進行表示・一覧サマリーバー */
+.dept-win-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  background: #fef2f2;
+  color: #dc2626;
+  border: 1px solid #fca5a5;
+  font-size: 0.68rem;
+  font-weight: 900;
+  padding: 1px 6px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+.order-score.dept-winner-text {
+  color: #dc2626;
+}
+
+.dept-leaders-bar {
+  background: #fffafa;
+  border: 1px solid #fecaca;
+  border-radius: var(--radius-sm);
+  padding: 8px;
+  margin-bottom: 8px;
+}
+
+.dept-leaders-title {
+  font-size: 0.74rem;
+  font-weight: 900;
+  color: #991b1b;
+  margin-bottom: 6px;
+}
+
+.dept-leaders-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.dept-leader-chip {
+  background: #f9fafb;
+  border: 1px solid #e5e7eb;
+  border-radius: 6px;
+  padding: 4px 3px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  min-width: 0;
+  text-align: center;
+}
+
+.dept-leader-chip.active {
+  background: #fef2f2;
+  border-color: #fca5a5;
+}
+
+.dept-leader-disc {
+  font-size: 0.65rem;
+  font-weight: 800;
+  color: var(--text-sub);
+}
+
+.dept-leader-score {
+  font-size: 0.78rem;
+  font-weight: 900;
+  color: var(--text-muted);
+}
+
+.dept-leader-chip.active .dept-leader-score {
+  color: #dc2626;
+}
+
+.dept-leader-name {
+  font-size: 0.66rem;
+  font-weight: 700;
+  color: var(--text-main);
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .matrix-cell-btn:disabled {

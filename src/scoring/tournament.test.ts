@@ -40,6 +40,8 @@ function mkRecord(
     competitionClass?: ScoreRecord['competitionClass'];
     triggersChainZeroLink?: boolean;
     incompleteChain?: boolean;
+    avgTimeSec?: number | null;
+    deviationCm?: number | null;
   }
 ): ScoreRecord {
   let payload = createInitialPayload(discipline);
@@ -53,7 +55,10 @@ function mkRecord(
     };
   }
   if (discipline === 'felling') {
-    payload = payload as FellingInput;
+    payload = {
+      ...(payload as FellingInput),
+      deviationCm: opts?.deviationCm ?? null,
+    };
   }
   if (discipline === 'precisionBucking') {
     payload = payload as PrecisionBuckingInput;
@@ -74,7 +79,7 @@ function mkRecord(
       finalScore,
       earnedPoints: finalScore + totalPenaltyPoints,
       totalPenaltyPoints,
-      avgTimeSec: 30,
+      avgTimeSec: opts?.avgTimeSec !== undefined ? opts.avgTimeSec : 30,
       disqualifiedZero: opts?.incompleteChain ?? false,
       triggersChainZeroLink: opts?.triggersChainZeroLink ?? false,
       modeLabel: '簡易方式',
@@ -243,5 +248,74 @@ describe('大会ライブボード集計・公式同点規定', () => {
     expect(pastBoard.totalPlayers).toBe(1);
     expect(pastBoard.rowsByRank[0].playerName).toBe('前回出場・今回待機');
     expect(pastBoard.rowsByRank[0].startOrder).toBe(2);
+  });
+
+  it('種目別部門賞（1位）と0点除外・同点判定・クラス絞込・LINE共有出力が正しく動作すること', () => {
+    const players: PlayerProfile[] = [
+      mkPlayer('選手A', 1, 'プロフェッショナル'),
+      mkPlayer('選手B', 2, 'プロフェッショナル'),
+      mkPlayer('選手C', 3, 'プロフェッショナル'),
+      mkPlayer('ジュニアD', 4, 'ジュニア(U24)'),
+    ];
+    const records: ScoreRecord[] = [
+      // 伐倒：A=620(0罰・ずれ10cm) vs B=620(0罰・ずれ5cm) → Bが単独1位
+      mkRecord('選手A', 'felling', 620, 0, { deviationCm: 10, avgTimeSec: 150 }),
+      mkRecord('選手B', 'felling', 620, 0, { deviationCm: 5, avgTimeSec: 155 }),
+      // 着脱：A=120(0罰・20秒) vs C=120(0罰・20秒) → 完全同率1位
+      mkRecord('選手A', 'chainFitting', 120, 0, { avgTimeSec: 20 }),
+      mkRecord('選手C', 'chainFitting', 120, 0, { avgTimeSec: 20 }),
+      // 合わせ：Bが部品脱落でCもAも0点ではなく、Bのみ0点テスト用
+      mkRecord('選手B', 'combinedCuts', 0, 0),
+      // 枝払い：C=380(減点0) vs A=380(減点20) → 減点少のCが単独1位
+      mkRecord('選手C', 'limbing', 380, 0, { avgTimeSec: 32 }),
+      mkRecord('選手A', 'limbing', 380, 20, { avgTimeSec: 30 }),
+      // ジュニアDは枝払い390点（全クラスでは1位だが、プロ絞り込みでは除外される）
+      mkRecord('ジュニアD', 'limbing', 390, 0, {
+        competitionClass: 'ジュニア(U24)',
+        avgTimeSec: 29,
+      }),
+    ];
+
+    // プロのみ絞り込み
+    const proBoard = buildTournamentBoard(records, players, '2026-12-13', 'プロフェッショナル');
+    expect(proBoard.disciplineLeaders.felling).toEqual({
+      score: 620,
+      winners: ['選手B'],
+      isTied: false,
+    });
+    expect(proBoard.disciplineLeaders.chainFitting).toEqual({
+      score: 120,
+      winners: ['選手A', '選手C'],
+      isTied: true,
+    });
+    // 有効得点0点のみの種目・未実施種目は null
+    expect(proBoard.disciplineLeaders.combinedCuts).toBeNull();
+    expect(proBoard.disciplineLeaders.precisionBucking).toBeNull();
+    expect(proBoard.disciplineLeaders.limbing).toEqual({
+      score: 380,
+      winners: ['選手C'],
+      isTied: false,
+    });
+
+    const rowA = proBoard.rowsByOrder.find((r) => r.playerName === '選手A')!;
+    const rowB = proBoard.rowsByOrder.find((r) => r.playerName === '選手B')!;
+    const rowC = proBoard.rowsByOrder.find((r) => r.playerName === '選手C')!;
+    expect(rowB.disciplineRanks.felling).toBe(1);
+    expect(rowA.disciplineRanks.felling).toBe(2);
+    expect(rowA.disciplineRanks.chainFitting).toBe(1);
+    expect(rowC.disciplineRanks.chainFitting).toBe(1);
+    expect(rowB.disciplineRanks.combinedCuts).toBeNull();
+    expect(rowC.disciplineRanks.limbing).toBe(1);
+    expect(rowA.disciplineRanks.limbing).toBe(2);
+
+    // 全クラス時はジュニアDが枝払い1位になる
+    const allBoard = buildTournamentBoard(records, players, '2026-12-13', 'all');
+    expect(allBoard.disciplineLeaders.limbing?.winners).toEqual(['ジュニアD']);
+
+    // LINE共有テキストに部門賞セクションが含まれる
+    const shareText = formatTournamentBoardForShare(proBoard, 'NTC');
+    expect(shareText).toContain('【種目別トップ（部門賞）】');
+    expect(shareText).toContain('伐倒: 選手B (620点)');
+    expect(shareText).toContain('着脱: 選手A・選手C (120点 同率)');
   });
 });

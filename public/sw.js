@@ -2,7 +2,7 @@
 // 同一オリジン上で練習用(/)と大会用(/tournament/)が共存できるようスコープ別にキャッシュを分離
 const IS_TOURNAMENT_SCOPE = self.registration.scope.includes('/tournament');
 const SCOPE_KEY = IS_TOURNAMENT_SCOPE ? 'tournament' : 'practice';
-const CACHE_NAME = `jlc-score-${SCOPE_KEY}-v19`;
+const CACHE_NAME = `jlc-score-${SCOPE_KEY}-v20`;
 const CORE_ASSETS = [
   './',
   './index.html',

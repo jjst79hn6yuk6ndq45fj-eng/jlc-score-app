@@ -398,6 +398,9 @@ export const TournamentBoardView: React.FC<TournamentBoardViewProps> = ({
                       : row.rank === 3
                         ? 'rank-3'
                         : '';
+                const wonDisciplines = DISCIPLINE_LIST.filter(
+                  (d) => row.disciplineRanks[d.id] === 1
+                );
                 return (
                   <div key={row.playerName} className={`rank-card ${rankClass}`}>
                     <div className="rank-card-top">
@@ -426,6 +429,11 @@ export const TournamentBoardView: React.FC<TournamentBoardViewProps> = ({
                             {row.summary.wlcTargetReached && (
                               <span className="wlc-mini-badge">★1200+</span>
                             )}
+                            {wonDisciplines.map((d) => (
+                              <span key={d.id} className="dept-win-badge">
+                                🏆 {d.shortName}1位
+                              </span>
+                            ))}
                           </div>
                         </div>
                       </div>
@@ -450,6 +458,7 @@ export const TournamentBoardView: React.FC<TournamentBoardViewProps> = ({
                         const rec = cell.record;
                         const isLinkedZero = Boolean(cell.linkedZeroNote);
                         const isDisqZero = Boolean(rec?.summary.disqualifiedZero);
+                        const isDeptWinner = row.disciplineRanks[d.id] === 1;
                         const clickable = !isViewerOnly || Boolean(rec);
                         return (
                           <button
@@ -458,13 +467,13 @@ export const TournamentBoardView: React.FC<TournamentBoardViewProps> = ({
                             disabled={!clickable}
                             className={`mini-score-cell ${rec ? 'filled' : 'empty'} ${
                               isLinkedZero || isDisqZero ? 'zeroed' : ''
-                            }`}
+                            } ${isDeptWinner ? 'dept-winner' : ''}`}
                             onClick={() =>
                               handleCellAction(d.id, row.playerName, row.startOrder, rec)
                             }
                             title={
                               rec
-                                ? `${d.name}: ${cell.effectiveScore}点（タップで${isViewerOnly ? '詳細' : '編集'}）`
+                                ? `${isDeptWinner ? '【部門賞1位】' : ''}${d.name}: ${cell.effectiveScore}点（タップで${isViewerOnly ? '詳細' : '編集'}）`
                                 : isViewerOnly
                                   ? `${d.name}: 未実施`
                                   : `${d.name}: タップして採点`
@@ -472,7 +481,7 @@ export const TournamentBoardView: React.FC<TournamentBoardViewProps> = ({
                           >
                             <span className="mini-cell-label">{d.shortName}</span>
                             <span className="mini-cell-val">
-                              {rec ? `${cell.effectiveScore}` : '未'}
+                              {rec ? `${isDeptWinner ? '★' : ''}${cell.effectiveScore}` : '未'}
                             </span>
                           </button>
                         );
@@ -610,7 +619,18 @@ export const TournamentBoardView: React.FC<TournamentBoardViewProps> = ({
                         <div className="order-row-right">
                           {rec ? (
                             <>
-                              <span className="order-score">{cell.effectiveScore}点</span>
+                              {row.disciplineRanks[activeDiscStat.discipline] === 1 && (
+                                <span className="dept-win-badge">🏆1位</span>
+                              )}
+                              <span
+                                className={`order-score ${
+                                  row.disciplineRanks[activeDiscStat.discipline] === 1
+                                    ? 'dept-winner-text'
+                                    : ''
+                                }`}
+                              >
+                                {cell.effectiveScore}点
+                              </span>
                               <span className="order-status done">✓ 済</span>
                             </>
                           ) : isNext ? (
@@ -650,6 +670,34 @@ export const TournamentBoardView: React.FC<TournamentBoardViewProps> = ({
                 </div>
               </div>
 
+              {/* 5種目の部門賞（現在1位）サマリーバー */}
+              {Object.values(board.disciplineLeaders).some(Boolean) && (
+                <div className="dept-leaders-bar" aria-label="種目別トップ（部門賞）">
+                  <div className="dept-leaders-title">🏅 種目別トップ（部門賞）</div>
+                  <div className="dept-leaders-grid">
+                    {DISCIPLINE_LIST.map((d) => {
+                      const leader = board.disciplineLeaders[d.id];
+                      const winnerLabel = leader
+                        ? leader.winners.length > 1
+                          ? `${leader.winners[0]} 他${leader.winners.length - 1}`
+                          : leader.winners[0]
+                        : '—';
+                      return (
+                        <div key={d.id} className={`dept-leader-chip ${leader ? 'active' : ''}`}>
+                          <span className="dept-leader-disc">{d.shortName}</span>
+                          <span className="dept-leader-score">
+                            {leader ? `${leader.score}点` : '未'}
+                          </span>
+                          <span className="dept-leader-name" title={leader?.winners.join('・') ?? ''}>
+                            {winnerLabel}
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
               <div className="matrix-table-wrap">
                 <table className="matrix-table">
                   <thead>
@@ -678,6 +726,7 @@ export const TournamentBoardView: React.FC<TournamentBoardViewProps> = ({
                           const isZeroed = Boolean(
                             cell.linkedZeroNote || rec?.summary.disqualifiedZero
                           );
+                          const isDeptWinner = row.disciplineRanks[d.id] === 1;
                           const clickable = !isViewerOnly || Boolean(rec);
                           return (
                             <td key={d.id} className="num-cell">
@@ -686,12 +735,17 @@ export const TournamentBoardView: React.FC<TournamentBoardViewProps> = ({
                                 disabled={!clickable}
                                 className={`matrix-cell-btn ${rec ? 'has-score' : ''} ${
                                   isZeroed ? 'zeroed' : ''
-                                }`}
+                                } ${isDeptWinner ? 'dept-winner' : ''}`}
                                 onClick={() =>
                                   handleCellAction(d.id, row.playerName, row.startOrder, rec)
                                 }
+                                title={
+                                  rec && isDeptWinner
+                                    ? `【部門賞1位】${d.name}: ${cell.effectiveScore}点`
+                                    : undefined
+                                }
                               >
-                                {rec ? cell.effectiveScore : '—'}
+                                {rec ? `${isDeptWinner ? '★' : ''}${cell.effectiveScore}` : '—'}
                               </button>
                             </td>
                           );
@@ -705,7 +759,7 @@ export const TournamentBoardView: React.FC<TournamentBoardViewProps> = ({
                 </table>
               </div>
               <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)', marginTop: 6 }}>
-                ※ 各点数をタップすると{isViewerOnly ? '詳細内訳を表示' : '採点画面へ移動'}します（同点はJLC規定の減点少→伐倒高で自動判定）。
+                ※ <strong style={{ color: '#dc2626' }}>★赤字＝種目別1位（部門賞）</strong>／ 灰＝0点（失格・連動）／ 各点数をタップすると{isViewerOnly ? '詳細内訳を表示' : '採点画面へ移動'}します（同点はJLC規定の減点少→伐倒高で自動判定）。
               </div>
             </div>
           )}

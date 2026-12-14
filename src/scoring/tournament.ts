@@ -2,12 +2,20 @@ import {
   CompetitionClass,
   DISCIPLINE_LIST,
   DisciplineId,
+  FellingInput,
   PlayerProfile,
   ScoreRecord,
 } from '../types/jlc';
 import { calculateCombinedSummary, CombinedSummaryResult } from './calculate';
 
 export type TournamentClassFilter = CompetitionClass | 'all';
+
+/** 種目別の部門賞（1位）サマリー */
+export interface DisciplineLeaderInfo {
+  score: number;
+  winners: string[];
+  isTied: boolean;
+}
 
 /** 大会ライブボード上の選手1名分の集計行 */
 export interface TournamentPlayerRow {
@@ -19,6 +27,8 @@ export interface TournamentPlayerRow {
   rank: number | null;
   /** 同順位フラグ */
   isTied: boolean;
+  /** 各種目のクラス内順位（1位=部門賞、未実施や有効得点0はnull） */
+  disciplineRanks: Record<DisciplineId, number | null>;
   /** 5種目合算結果（連動0点ルール含む） */
   summary: CombinedSummaryResult;
   /** 最も新しい記録更新日時 */
@@ -50,8 +60,56 @@ export interface TournamentBoardData {
   rowsByOrder: TournamentPlayerRow[];
   /** 種目別の進捗・次走者情報 */
   disciplineStats: DisciplineProgressStat[];
+  /** 各種目の部門賞（1位）情報 */
+  disciplineLeaders: Record<DisciplineId, DisciplineLeaderInfo | null>;
   /** 最新更新日時 */
   latestUpdatedAt: string | null;
+}
+
+function emptyDisciplineRanks(): Record<DisciplineId, number | null> {
+  return {
+    felling: null,
+    chainFitting: null,
+    combinedCuts: null,
+    precisionBucking: null,
+    limbing: null,
+  };
+}
+
+/**
+ * 種目別順位（部門賞）の比較関数（戻り値 < 0 なら a が上位、0 なら完全同率）
+ * 1. 有効得点が高い → 2. 種目減点が少ない → 3. (伐倒)ずれcmが小さい → 4. 平均タイムが速い
+ */
+function compareDisciplineEntries(
+  disc: DisciplineId,
+  a: TournamentPlayerRow,
+  b: TournamentPlayerRow
+): number {
+  const cellA = a.summary.scoresByDiscipline[disc];
+  const cellB = b.summary.scoresByDiscipline[disc];
+  if (cellA.effectiveScore !== cellB.effectiveScore) {
+    return cellB.effectiveScore - cellA.effectiveScore;
+  }
+  if (cellA.penalty !== cellB.penalty) {
+    return cellA.penalty - cellB.penalty;
+  }
+  if (disc === 'felling') {
+    const devA = (cellA.record?.payload as FellingInput | undefined)?.deviationCm;
+    const devB = (cellB.record?.payload as FellingInput | undefined)?.deviationCm;
+    const validA = typeof devA === 'number' && Number.isFinite(devA);
+    const validB = typeof devB === 'number' && Number.isFinite(devB);
+    if (validA && validB && devA !== devB) {
+      return devA - devB;
+    }
+  }
+  const timeA = cellA.record?.summary.avgTimeSec;
+  const timeB = cellB.record?.summary.avgTimeSec;
+  const hasTimeA = typeof timeA === 'number' && Number.isFinite(timeA);
+  const hasTimeB = typeof timeB === 'number' && Number.isFinite(timeB);
+  if (hasTimeA && hasTimeB && timeA !== timeB) {
+    return timeA - timeB;
+  }
+  return 0;
 }
 
 /** JLC同点規定の比較キーのみを比較（0なら完全同点） */
@@ -185,9 +243,46 @@ export function buildTournamentBoard(
       chainsawGroup: seed.profile?.chainsawGroup ?? 1,
       rank: null,
       isTied: false,
+      disciplineRanks: emptyDisciplineRanks(),
       summary,
       latestUpdatedAt: latestRec?.updatedAt ?? null,
     });
+  }
+
+  // 種目別順位（部門賞）と1位リーダーを算出（有効得点 > 0 の選手のみ対象）
+  const disciplineLeaders: Record<DisciplineId, DisciplineLeaderInfo | null> = {
+    felling: null,
+    chainFitting: null,
+    combinedCuts: null,
+    precisionBucking: null,
+    limbing: null,
+  };
+
+  for (const meta of DISCIPLINE_LIST) {
+    const disc = meta.id;
+    const candidates = rawRows.filter((r) => {
+      const cell = r.summary.scoresByDiscipline[disc];
+      return Boolean(cell.record) && cell.effectiveScore > 0;
+    });
+    if (candidates.length === 0) continue;
+
+    candidates.sort((a, b) => compareDisciplineEntries(disc, a, b));
+    let discRank = 1;
+    for (let i = 0; i < candidates.length; i++) {
+      if (i > 0 && compareDisciplineEntries(disc, candidates[i - 1], candidates[i]) !== 0) {
+        discRank = i + 1;
+      }
+      candidates[i].disciplineRanks[disc] = discRank;
+    }
+
+    const topWinners = candidates
+      .filter((r) => r.disciplineRanks[disc] === 1)
+      .map((r) => r.playerName);
+    disciplineLeaders[disc] = {
+      score: candidates[0].summary.scoresByDiscipline[disc].effectiveScore,
+      winners: topWinners,
+      isTied: topWinners.length > 1,
+    };
   }
 
   // 出走順リスト
@@ -257,6 +352,7 @@ export function buildTournamentBoard(
     rowsByRank: sortedForRank,
     rowsByOrder,
     disciplineStats,
+    disciplineLeaders,
     latestUpdatedAt,
   };
 }
@@ -287,6 +383,19 @@ export function formatTournamentBoardForShare(
       `${rankStr} ${orderStr}${row.playerName} : ${row.summary.totalScore}点 (${row.summary.completedCount}/5種目${penStr})`
     );
     lines.push(`   ${breakdown}`);
+  }
+
+  const leaderLines = DISCIPLINE_LIST.map((d) => {
+    const leader = board.disciplineLeaders[d.id];
+    if (!leader) return null;
+    const names = leader.winners.join('・');
+    return `${d.shortName}: ${names} (${leader.score}点${leader.isTied ? ' 同率' : ''})`;
+  }).filter((v): v is string => Boolean(v));
+
+  if (leaderLines.length > 0) {
+    lines.push('------------------');
+    lines.push('【種目別トップ（部門賞）】');
+    lines.push(...leaderLines);
   }
 
   return lines.join('\n');
