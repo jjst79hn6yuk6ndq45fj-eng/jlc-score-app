@@ -37,16 +37,21 @@ jobs:
       - name: ユニットテストを実行
         run: npm test
 
-      - name: 練習用アプリをビルドしてルートへ配置
+      - name: ルート案内ページと旧SW解除ファイルを配置
+        run: |
+          rm -rf pages_dist
+          mkdir -p pages_dist/practice pages_dist/tournament
+          cp scripts/pages-root/index.html pages_dist/index.html
+          cp scripts/pages-root/sw.js pages_dist/sw.js
+
+      - name: 練習用アプリをビルドして /practice/ へ配置
         run: |
           npm run build:practice
-          mkdir -p pages_dist
-          cp -r dist/. pages_dist/
+          cp -r dist/. pages_dist/practice/
 
       - name: 大会用アプリをビルドして /tournament/ へ配置
         run: |
           npm run build:tournament
-          mkdir -p pages_dist/tournament
           cp -r dist/. pages_dist/tournament/
           touch pages_dist/.nojekyll
 

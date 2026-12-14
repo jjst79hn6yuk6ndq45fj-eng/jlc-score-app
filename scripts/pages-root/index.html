@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#143624" />
+    <title>JLC得点計算アプリ | アプリ選択</title>
+    <!-- ルートは親スコープPWAとして誤認識されないよう manifest を置かない -->
+    <style>
+      body {
+        margin: 0;
+        font-family: 'Hiragino Kaku Gothic ProN', 'Yu Gothic UI', 'Meiryo', system-ui, sans-serif;
+        background: #f3f5f2;
+        color: #1f2937;
+        display: flex;
+        min-height: 100dvh;
+        align-items: center;
+        justify-content: center;
+        padding: 20px;
+      }
+      .card {
+        width: 100%;
+        max-width: 420px;
+        background: #ffffff;
+        border: 1px solid #d1d5db;
+        border-radius: 14px;
+        padding: 20px;
+        box-shadow: 0 6px 18px rgba(0, 0, 0, 0.08);
+        text-align: center;
+      }
+      h1 {
+        margin: 0 0 8px;
+        font-size: 1.1rem;
+        color: #143624;
+      }
+      p {
+        margin: 0 0 16px;
+        font-size: 0.85rem;
+        color: #4b5563;
+        line-height: 1.5;
+      }
+      .btn {
+        display: block;
+        text-decoration: none;
+        padding: 12px 14px;
+        border-radius: 10px;
+        font-weight: 800;
+        font-size: 0.95rem;
+        margin-bottom: 10px;
+      }
+      .btn-practice {
+        background: #143624;
+        color: #ffffff;
+      }
+      .btn-tournament {
+        background: #0f2447;
+        color: #ffffff;
+        margin-bottom: 0;
+      }
+    </style>
+  </head>
+  <body>
+    <main class="card">
+      <h1>🌲 JLC得点計算アプリ</h1>
+      <p>練習用アプリ（<code>/practice/</code>）へ移動しています…</p>
+      <a class="btn btn-practice" href="./practice/">🌲 JLC練習アプリを開く</a>
+      <a class="btn btn-tournament" href="./tournament/">🏆 NTC大会ライブを開く</a>
+    </main>
+    <script>
+      (async function () {
+        // 旧ルートスコープに登録済みの Service Worker があれば解除してから遷移する
+        if ('serviceWorker' in navigator && navigator.serviceWorker.getRegistrations) {
+          try {
+            var regs = await navigator.serviceWorker.getRegistrations();
+            await Promise.all(
+              regs
+                .filter(function (reg) {
+                  return (
+                    reg.scope.indexOf('/practice/') === -1 &&
+                    reg.scope.indexOf('/tournament/') === -1
+                  );
+                })
+                .map(function (reg) {
+                  return reg.unregister();
+                })
+            );
+          } catch (e) {
+            // 解除に失敗してもそのまま練習用へ遷移する
+          }
+        }
+        window.location.replace('./practice/' + window.location.search + window.location.hash);
+      })();
+    </script>
+  </body>
+</html>
