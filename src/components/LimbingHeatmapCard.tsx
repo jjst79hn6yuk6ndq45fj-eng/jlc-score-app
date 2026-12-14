@@ -1,5 +1,8 @@
 import React, { useState } from 'react';
-import { JLC_2025_LIMBING_PATTERN } from '../scoring/limbingPattern';
+import {
+  JLC_LATEST_LIMBING_PATTERN,
+  LIMBING_PATTERN_LABEL,
+} from '../scoring/limbingPattern';
 import { LimbingTrend } from '../scoring/analytics';
 
 interface LimbingHeatmapCardProps {
@@ -47,7 +50,7 @@ function getHeatColors(count: number, maxCount: number): {
 }
 
 /**
- * 過去全練習のミス枝データをJLC公式2025（9列・30本）図解へヒートマップ表示するコンポーネント
+ * 過去全練習のミス枝データを公式最新パターン（9列・30本）図解へヒートマップ表示するコンポーネント
  */
 export const LimbingHeatmapCard: React.FC<LimbingHeatmapCardProps> = ({
   heatMap,
@@ -57,13 +60,13 @@ export const LimbingHeatmapCard: React.FC<LimbingHeatmapCardProps> = ({
 
   const selectedStats = selectedCode ? heatMap[selectedCode] : undefined;
   const selectedDef = selectedCode
-    ? JLC_2025_LIMBING_PATTERN.flatMap((r) => r.branches).find((b) => b.code === selectedCode)
+    ? JLC_LATEST_LIMBING_PATTERN.flatMap((r) => r.branches).find((b) => b.code === selectedCode)
     : undefined;
 
   return (
     <div style={{ marginTop: 10 }}>
       <div className="trend-heading" style={{ marginBottom: 6 }}>
-        <span>🔥 30本弱点ヒートマップ（ミスが集中している枝）</span>
+        <span>🔥 30本弱点ヒートマップ（{LIMBING_PATTERN_LABEL}）</span>
       </div>
 
       <div className="heatmap-legend">
@@ -82,7 +85,7 @@ export const LimbingHeatmapCard: React.FC<LimbingHeatmapCardProps> = ({
       </div>
 
       <div className="pattern-grid">
-        {JLC_2025_LIMBING_PATTERN.map((rowDef) => {
+        {JLC_LATEST_LIMBING_PATTERN.map((rowDef) => {
           const rowTotal = rowDef.branches.reduce(
             (acc, br) => acc + (heatMap[br.code]?.total ?? 0),
             0

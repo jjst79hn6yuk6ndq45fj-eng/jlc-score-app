@@ -15,7 +15,7 @@ import {
 } from './calculate';
 import { analyzePlayerTrends } from './analytics';
 import {
-  JLC_2025_LIMBING_PATTERN,
+  JLC_LATEST_LIMBING_PATTERN,
   toggleBranchMarkWithScore,
   updateLimbingPenaltyWithMarks,
 } from './limbingPattern';
@@ -445,7 +445,7 @@ describe('方向別ラベルと選手傾向・失敗分析', () => {
       mkLimbing('l1', 28.0, 348, 2, 1, [
         { type: 'stub', code: '1-3' },
         { type: 'stub', code: '1-5' },
-        { type: 'deepCut', code: '2-4' },
+        { type: 'deepCut', code: '2-3' },
       ]),
       mkLimbing('l2', 26.0, 376, 2, 0, [
         { type: 'deepCut', code: '1-3' },
@@ -474,17 +474,30 @@ describe('方向別ラベルと選手傾向・失敗分析', () => {
     });
   });
 
-  it('JLC公式2025枝払いパターンが9列・合計30本であること', () => {
-    expect(JLC_2025_LIMBING_PATTERN).toHaveLength(9);
-    const totalBranches = JLC_2025_LIMBING_PATTERN.reduce(
+  it('WLC2026最新枝払いパターンが9列・合計30本であること', () => {
+    expect(JLC_LATEST_LIMBING_PATTERN).toHaveLength(9);
+    const totalBranches = JLC_LATEST_LIMBING_PATTERN.reduce(
       (sum, row) => sum + row.branches.length,
       0
     );
     expect(totalBranches).toBe(30);
-    expect(JLC_2025_LIMBING_PATTERN[1].branches[3]).toMatchObject({
+    expect(JLC_LATEST_LIMBING_PATTERN.map((r) => r.branches.length)).toEqual([
+      3, 4, 3, 3, 3, 4, 4, 3, 3,
+    ]);
+    expect(JLC_LATEST_LIMBING_PATTERN[1].branches[3]).toMatchObject({
       code: '2-4',
-      angleDeg: 60,
-      angleLabel: '右60°',
+      angleDeg: 100,
+      angleLabel: '右100°',
+    });
+    expect(JLC_LATEST_LIMBING_PATTERN[5].branches[3]).toMatchObject({
+      code: '6-4',
+      angleDeg: 110,
+      angleLabel: '右110°',
+    });
+    expect(JLC_LATEST_LIMBING_PATTERN[7].branches[1]).toMatchObject({
+      code: '8-2',
+      angleDeg: -10,
+      angleLabel: '左10°',
     });
   });
 

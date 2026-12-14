@@ -8,7 +8,8 @@ import { LIMBING_PENALTIES } from '../../scoring/penalties';
 import { resolveAverageTime } from '../../scoring/calculate';
 import {
   BRANCH_MARK_TO_PENALTY_ID,
-  JLC_2025_LIMBING_PATTERN,
+  JLC_LATEST_LIMBING_PATTERN,
+  LIMBING_PATTERN_LABEL,
   LimbingBranchDef,
   addBranchMarkWithScore,
   findPatternBranchByCode,
@@ -108,7 +109,7 @@ export const LimbingForm: React.FC<LimbingFormProps> = ({
         </div>
       </fieldset>
 
-      {/* JLC公式パターン2025（9列・30本）図解タップで得点反映 */}
+      {/* 公式パターン（9列・30本）図解タップで得点反映 */}
       <div className="card">
         <button
           type="button"
@@ -117,7 +118,7 @@ export const LimbingForm: React.FC<LimbingFormProps> = ({
           aria-expanded={openMarks}
         >
           <span>
-            📍 公式パターン図解で減点入力（JLC2025・30本）
+            📍 公式パターン図解で減点入力（{LIMBING_PATTERN_LABEL}）
             {marks.length > 0 && (
               <span className="chip chip-red" style={{ marginLeft: 8 }}>
                 {marks.length}箇所
@@ -157,7 +158,7 @@ export const LimbingForm: React.FC<LimbingFormProps> = ({
 
             {/* 公式9列×30本 図解グリッド */}
             <div className="pattern-grid">
-              {JLC_2025_LIMBING_PATTERN.map((rowDef) => {
+              {JLC_LATEST_LIMBING_PATTERN.map((rowDef) => {
                 const rowMarkCount = marks.filter((m) =>
                   rowDef.branches.some((b) => b.code === m.code)
                 ).length;

@@ -1,11 +1,13 @@
 import { BranchMark, BranchMarkType, LimbingInput } from '../types/jlc';
 
 /**
- * JLC公式「枝払いパターン2025」（edaharai2025.pdf / WLC2024 Vienna 準拠）
+ * WLC2026（スロベニア・Šentjernej）公式「Arrangement of the branches WLC 2026」準拠
  * 全9列・計30本の枝配置定義
  * - 丸太真上を 0° とし、向かって左側を負（-）、向かって右側を正（+）の角度で表す
- * - 各列とも左から時計回りに 1, 2, ... 番と番号を振る（例: "2-4" = No.2の4番目 = 右60°）
+ * - 各列とも左から時計回りに 1, 2, ... 番と番号を振る（例: "2-4" = No.2の4番目 = 右100°）
  */
+
+export const LIMBING_PATTERN_LABEL = 'WLC2026最新版・30本';
 
 export interface LimbingBranchDef {
   /** 表記コード（例: "1-3", "2-4"） */
@@ -43,17 +45,17 @@ export function classifyAngleZone(angleDeg: number): AngleZoneLabel {
 
 const RAW_PATTERN: Array<{ row: number; angles: number[] }> = [
   { row: 1, angles: [-90, 0, 90] },
-  { row: 2, angles: [-110, -40, 0, 60, 100] },
-  { row: 3, angles: [-50, 0, 50] },
-  { row: 4, angles: [-110, -50, 40, 110] },
-  { row: 5, angles: [-110, -30, 30] },
-  { row: 6, angles: [-70, -20, 80] },
+  { row: 2, angles: [-90, -40, 20, 100] },
+  { row: 3, angles: [-110, -30, 30] },
+  { row: 4, angles: [-70, -20, 80] },
+  { row: 5, angles: [-50, 0, 50] },
+  { row: 6, angles: [-110, -50, 40, 110] },
   { row: 7, angles: [-90, -40, 20, 100] },
-  { row: 8, angles: [-100, 60] },
+  { row: 8, angles: [-100, -10, 60] },
   { row: 9, angles: [-90, 0, 90] },
 ];
 
-export const JLC_2025_LIMBING_PATTERN: LimbingRowDef[] = RAW_PATTERN.map((item) => ({
+export const JLC_LATEST_LIMBING_PATTERN: LimbingRowDef[] = RAW_PATTERN.map((item) => ({
   row: item.row,
   branches: item.angles.map((angleDeg, idx) => ({
     code: `${item.row}-${idx + 1}`,
@@ -64,8 +66,11 @@ export const JLC_2025_LIMBING_PATTERN: LimbingRowDef[] = RAW_PATTERN.map((item) 
   })),
 }));
 
+/** 既存参照互換エイリアス */
+export const JLC_2025_LIMBING_PATTERN = JLC_LATEST_LIMBING_PATTERN;
+
 const BRANCH_LOOKUP = new Map<string, LimbingBranchDef>();
-for (const r of JLC_2025_LIMBING_PATTERN) {
+for (const r of JLC_LATEST_LIMBING_PATTERN) {
   for (const b of r.branches) {
     BRANCH_LOOKUP.set(b.code, b);
   }
