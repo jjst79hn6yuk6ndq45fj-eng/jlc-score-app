@@ -1,0 +1,12 @@
+# 依存パッケージとビルド成果物
+node_modules/
+dist/
+pages_dist/
+
+# Netlify ローカルリンク状態ファイル（スキル規約により除外）
+.netlify/
+
+# 環境変数・ローカルログ
+.env
+.env.local
+*.log

@@ -1,0 +1,21 @@
+{
+  "id": "./?app=tournament",
+  "name": "NTC JLC大会ライブスコア",
+  "short_name": "NTC大会",
+  "description": "日本伐木選手権の大会進捗・出走順・リアルタイム順位表をチーム共有できる大会専用アプリ",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#f1f4f8",
+  "theme_color": "#0f2447",
+  "lang": "ja",
+  "icons": [
+    {
+      "src": "./icon-tournament.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

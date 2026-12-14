@@ -1,0 +1,4 @@
+# Netlify ビルド・公開設定
+[build]
+  command = "npm run build"
+  publish = "dist"

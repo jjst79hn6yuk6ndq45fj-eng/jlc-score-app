@@ -1,0 +1,20 @@
+{
+  "name": "JLC得点計算アプリ（日本伐木選手権）",
+  "short_name": "JLC得点計算",
+  "description": "日本伐木チャンピオンシップ全5種目の公式採点・ペナルティ入力・履歴管理・チーム共有アプリ",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#f4f6f3",
+  "theme_color": "#143624",
+  "lang": "ja",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

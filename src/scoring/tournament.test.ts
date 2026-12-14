@@ -1,0 +1,247 @@
+import { describe, expect, it } from 'vitest';
+import {
+  buildTournamentBoard,
+  formatTournamentBoardForShare,
+} from './tournament';
+import {
+  ChainFittingInput,
+  CombinedCutsInput,
+  DisciplineId,
+  FellingInput,
+  LimbingInput,
+  PlayerProfile,
+  PrecisionBuckingInput,
+  ScoreRecord,
+} from '../types/jlc';
+import { createInitialPayload } from './calculate';
+
+function mkPlayer(
+  name: string,
+  startOrder: number | null,
+  competitionClass: PlayerProfile['competitionClass'] = 'プロフェッショナル'
+): PlayerProfile {
+  return {
+    id: `pl_${name}`,
+    name,
+    competitionClass,
+    chainsawGroup: 1,
+    startOrder,
+    updatedAt: '2026-12-13T09:00:00.000Z',
+  };
+}
+
+function mkRecord(
+  playerName: string,
+  discipline: DisciplineId,
+  finalScore: number,
+  totalPenaltyPoints = 0,
+  opts?: {
+    date?: string;
+    competitionClass?: ScoreRecord['competitionClass'];
+    triggersChainZeroLink?: boolean;
+    incompleteChain?: boolean;
+  }
+): ScoreRecord {
+  let payload = createInitialPayload(discipline);
+  if (discipline === 'chainFitting' && opts?.incompleteChain) {
+    payload = { ...(payload as ChainFittingInput), incompleteOrOver3Min: true };
+  }
+  if (discipline === 'combinedCuts' && opts?.triggersChainZeroLink) {
+    payload = {
+      ...(payload as CombinedCutsInput),
+      penalties: { cc_6: 1 },
+    };
+  }
+  if (discipline === 'felling') {
+    payload = payload as FellingInput;
+  }
+  if (discipline === 'precisionBucking') {
+    payload = payload as PrecisionBuckingInput;
+  }
+  if (discipline === 'limbing') {
+    payload = payload as LimbingInput;
+  }
+
+  return {
+    id: `rec_${playerName}_${discipline}_${opts?.date ?? '2026-12-13'}`,
+    playerName,
+    date: opts?.date ?? '2026-12-13',
+    eventName: 'NTC大会',
+    competitionClass: opts?.competitionClass ?? 'プロフェッショナル',
+    discipline,
+    payload,
+    summary: {
+      finalScore,
+      earnedPoints: finalScore + totalPenaltyPoints,
+      totalPenaltyPoints,
+      avgTimeSec: 30,
+      disqualifiedZero: opts?.incompleteChain ?? false,
+      triggersChainZeroLink: opts?.triggersChainZeroLink ?? false,
+      modeLabel: '簡易方式',
+    },
+    memo: '',
+    createdAt: '2026-12-13T10:00:00.000Z',
+    updatedAt: '2026-12-13T10:00:00.000Z',
+  };
+}
+
+describe('大会ライブボード集計・公式同点規定', () => {
+  it('総合得点順および同点時のペナルティ少・伐倒高・完全同点（1位,1位,3位）を正しく判定すること', () => {
+    const players = [
+      mkPlayer('選手A', 1),
+      mkPlayer('選手B', 2),
+      mkPlayer('選手C', 3),
+      mkPlayer('選手D', 4),
+    ];
+    const records: ScoreRecord[] = [
+      // 選手Aと選手Bはともに合計600点・減点0・伐倒500・枝払い100で完全同点 → 1位(同)
+      mkRecord('選手A', 'felling', 500, 0),
+      mkRecord('選手A', 'limbing', 100, 0),
+      mkRecord('選手B', 'felling', 500, 0),
+      mkRecord('選手B', 'limbing', 100, 0),
+      // 選手Cは合計600点だが減点20あり → 3位
+      mkRecord('選手C', 'felling', 500, 20),
+      mkRecord('選手C', 'limbing', 100, 0),
+      // 選手Dは合計500点 → 4位
+      mkRecord('選手D', 'felling', 400, 0),
+      mkRecord('選手D', 'limbing', 100, 0),
+    ];
+
+    const board = buildTournamentBoard(records, players, '2026-12-13');
+    expect(board.rowsByRank.map((r) => [r.playerName, r.rank, r.isTied])).toEqual([
+      ['選手A', 1, true],
+      ['選手B', 1, true],
+      ['選手C', 3, false],
+      ['選手D', 4, false],
+    ]);
+  });
+
+  it('ソーチェン着脱の連動0点ルールが大会順位表の実効得点・順位に反映されること', () => {
+    const players = [mkPlayer('太郎', 1), mkPlayer('次郎', 2)];
+    const records: ScoreRecord[] = [
+      // 太郎: 着脱120点だが、丸太合わせでチェン脱落 → 着脱が連動0点になり合計200点
+      mkRecord('太郎', 'chainFitting', 120, 0),
+      mkRecord('太郎', 'combinedCuts', 200, 0, { triggersChainZeroLink: true }),
+      // 次郎: 着脱100点＋丸太合わせ180点 = 合計280点
+      mkRecord('次郎', 'chainFitting', 100, 0),
+      mkRecord('次郎', 'combinedCuts', 180, 0),
+    ];
+
+    const board = buildTournamentBoard(records, players, '2026-12-13');
+    expect(board.rowsByRank[0].playerName).toBe('次郎');
+    expect(board.rowsByRank[0].summary.totalScore).toBe(280);
+    expect(board.rowsByRank[1].playerName).toBe('太郎');
+    expect(board.rowsByRank[1].summary.totalScore).toBe(200);
+    expect(board.rowsByRank[1].summary.chainZeroedByLaterEvent).toBe(true);
+  });
+
+  it('出走順ソートと種目別の次走者（NEXT）を自動検出すること', () => {
+    const players = [
+      mkPlayer('3番選手', 3),
+      mkPlayer('1番選手', 1),
+      mkPlayer('未採番選手', null),
+      mkPlayer('2番選手', 2),
+    ];
+    const records: ScoreRecord[] = [
+      mkRecord('1番選手', 'felling', 580, 0),
+      mkRecord('3番選手', 'felling', 550, 0),
+    ];
+
+    const board = buildTournamentBoard(records, players, '2026-12-13');
+    expect(board.rowsByOrder.map((r) => r.playerName)).toEqual([
+      '1番選手',
+      '2番選手',
+      '3番選手',
+      '未採番選手',
+    ]);
+
+    const fellingStat = board.disciplineStats.find((d) => d.discipline === 'felling')!;
+    expect(fellingStat.completedCount).toBe(2);
+    expect(fellingStat.totalPlayers).toBe(4);
+    expect(fellingStat.nextPlayer?.playerName).toBe('2番選手');
+
+    const chainStat = board.disciplineStats.find((d) => d.discipline === 'chainFitting')!;
+    expect(chainStat.nextPlayer?.playerName).toBe('1番選手');
+  });
+
+  it('クラス絞り込みと未出走選手の順位null・全体進捗計算が正しいこと', () => {
+    const players = [
+      mkPlayer('プロ1', 1, 'プロフェッショナル'),
+      mkPlayer('プロ2', 2, 'プロフェッショナル'),
+      mkPlayer('ジュニア1', 3, 'ジュニア(U24)'),
+    ];
+    const records: ScoreRecord[] = [
+      mkRecord('プロ1', 'felling', 600, 0),
+      mkRecord('プロ1', 'chainFitting', 120, 0),
+      mkRecord('プロ1', 'combinedCuts', 180, 0),
+      mkRecord('プロ1', 'precisionBucking', 220, 0),
+      mkRecord('プロ1', 'limbing', 350, 0),
+      mkRecord('ジュニア1', 'felling', 500, 0, { competitionClass: 'ジュニア(U24)' }),
+    ];
+
+    const proBoard = buildTournamentBoard(records, players, '2026-12-13', 'プロフェッショナル');
+    expect(proBoard.totalPlayers).toBe(2);
+    expect(proBoard.finishedAllCount).toBe(1);
+    expect(proBoard.totalTrialsCompleted).toBe(5);
+    expect(proBoard.totalTrialsExpected).toBe(10);
+    expect(proBoard.progressPercent).toBe(50);
+    expect(proBoard.rowsByRank[0].rank).toBe(1);
+    expect(proBoard.rowsByRank[1].playerName).toBe('プロ2');
+    expect(proBoard.rowsByRank[1].rank).toBeNull();
+  });
+
+  it('LINE共有用の速報順位表テキストが正しく生成されること', () => {
+    const players = [mkPlayer('山田', 1)];
+    const records: ScoreRecord[] = [mkRecord('山田', 'felling', 610, 20)];
+    const board = buildTournamentBoard(records, players, '2026-12-13');
+    const text = formatTournamentBoardForShare(board, 'NTC');
+
+    expect(text).toContain('【NTC 大会速報】');
+    expect(text).toContain('1位 #1 山田 : 610点 (1/5種目 減点-20)');
+    expect(text).toContain('伐倒:610 着脱:-');
+  });
+
+  it('出場選択されたメンバーのみが当日・未来日のボードに集計され分母にも反映されること', () => {
+    const players: PlayerProfile[] = [
+      { ...mkPlayer('出場A', 1), participating: true },
+      { ...mkPlayer('待機B', 2), participating: false },
+      { ...mkPlayer('出場C', 3), participating: true },
+      { ...mkPlayer('待機D', 4), participating: false },
+    ];
+    const records: ScoreRecord[] = [
+      mkRecord('出場A', 'felling', 600, 0, { date: '2026-12-20' }),
+    ];
+
+    const futureBoard = buildTournamentBoard(records, players, '2026-12-20', 'all', '2026-12-13');
+    expect(futureBoard.totalPlayers).toBe(2);
+    expect(futureBoard.totalTrialsExpected).toBe(10);
+    expect(futureBoard.totalTrialsCompleted).toBe(1);
+    expect(futureBoard.rowsByOrder.map((r) => r.playerName)).toEqual(['出場A', '出場C']);
+  });
+
+  it('全員が不参加（待機）かつ記録0件のときはtotalPlayersが0になること', () => {
+    const players: PlayerProfile[] = [
+      { ...mkPlayer('待機1', 1), participating: false },
+      { ...mkPlayer('待機2', 2), participating: false },
+    ];
+    const board = buildTournamentBoard([], players, '2026-12-13', 'all', '2026-12-13');
+    expect(board.totalPlayers).toBe(0);
+    expect(board.totalTrialsExpected).toBe(0);
+    expect(board.rowsByRank).toEqual([]);
+  });
+
+  it('過去日を見返すときは現在の出場チェックではなくその日に記録がある選手のみ表示されること', () => {
+    const players: PlayerProfile[] = [
+      { ...mkPlayer('今回出場のみ', 1), participating: true },
+      { ...mkPlayer('前回出場・今回待機', 2), participating: false },
+    ];
+    const records: ScoreRecord[] = [
+      mkRecord('前回出場・今回待機', 'felling', 590, 0, { date: '2026-12-01' }),
+    ];
+
+    const pastBoard = buildTournamentBoard(records, players, '2026-12-01', 'all', '2026-12-13');
+    expect(pastBoard.totalPlayers).toBe(1);
+    expect(pastBoard.rowsByRank[0].playerName).toBe('前回出場・今回待機');
+    expect(pastBoard.rowsByRank[0].startOrder).toBe(2);
+  });
+});

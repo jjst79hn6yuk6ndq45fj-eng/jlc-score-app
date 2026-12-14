@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!-- 大会用：濃紺背景＋ゴールド枠 -->
+  <rect width="512" height="512" rx="96" fill="#0f2447"/>
+  <rect x="20" y="20" width="472" height="472" rx="82" fill="none" stroke="#f59e0b" stroke-width="12"/>
+  <!-- トロフィーのカップ・台座 -->
+  <path d="M168 106 H344 V188 C344 248 304 294 256 294 C208 294 168 248 168 188 Z" fill="#fbbf24" stroke="#ffffff" stroke-width="8" stroke-linejoin="round"/>
+  <path d="M168 128 H122 C112 128 106 138 108 152 C114 196 138 224 168 230" fill="none" stroke="#fbbf24" stroke-width="14" stroke-linecap="round"/>
+  <path d="M344 128 H390 C400 128 406 138 404 152 C398 196 374 224 344 230" fill="none" stroke="#fbbf24" stroke-width="14" stroke-linecap="round"/>
+  <rect x="234" y="294" width="44" height="54" fill="#f59e0b"/>
+  <rect x="176" y="348" width="160" height="32" rx="10" fill="#fbbf24"/>
+  <!-- トロフィー内のチェンソーバー意匠 -->
+  <path d="M196 226 L300 156 C312 148 326 152 332 162 C338 172 334 186 322 194 L218 264 Z" fill="#0f2447" stroke="#ffffff" stroke-width="5" stroke-linejoin="round"/>
+  <path d="M210 234 L310 168" stroke="#f59e0b" stroke-width="5" stroke-linecap="round" stroke-dasharray="8 8"/>
+  <text x="256" y="458" text-anchor="middle" font-family="sans-serif" font-weight="900" font-size="56" fill="#fde68a" letter-spacing="4">NTC大会</text>
+</svg>

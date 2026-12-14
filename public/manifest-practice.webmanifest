@@ -1,0 +1,21 @@
+{
+  "id": "./?app=practice",
+  "name": "JLC得点計算（練習用）",
+  "short_name": "JLC練習",
+  "description": "日本伐木チャンピオンシップ（JLC）全5種目の非公式・個人練習用スコア計算・弱点分析アプリ（端末内保存専用）",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#f3f5f2",
+  "theme_color": "#143624",
+  "lang": "ja",
+  "icons": [
+    {
+      "src": "./icon-practice.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
