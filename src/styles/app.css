@@ -1038,7 +1038,9 @@ body {
   .dept-winner-text,
   .dept-win-badge,
   .dept-leader-chip.active,
-  .dept-leader-score {
+  .dept-leader-score,
+  .matrix-rank-badge,
+  .matrix-rank-1 {
     print-color-adjust: exact;
     -webkit-print-color-adjust: exact;
   }
@@ -1686,6 +1688,52 @@ body {
 
 .matrix-table td.sticky-col {
   background: #ffffff;
+}
+
+/* 一覧表の表彰台（1〜3位）ハイライト・王冠＆メダルバッジ */
+.matrix-table tr.matrix-rank-1 td,
+.matrix-table tr.matrix-rank-1 td.sticky-col {
+  background: #fffbeb;
+}
+
+.matrix-table tr.matrix-rank-2 td,
+.matrix-table tr.matrix-rank-2 td.sticky-col {
+  background: #f8fafc;
+}
+
+.matrix-table tr.matrix-rank-3 td,
+.matrix-table tr.matrix-rank-3 td.sticky-col {
+  background: #fff7ed;
+}
+
+.matrix-rank-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  padding: 2px 6px;
+  border-radius: 999px;
+  font-size: 0.76rem;
+  font-weight: 900;
+  white-space: nowrap;
+}
+
+.matrix-rank-badge.rank-1 {
+  background: #fef3c7;
+  color: #92400e;
+  border: 1px solid #f59e0b;
+}
+
+.matrix-rank-badge.rank-2 {
+  background: #e2e8f0;
+  color: #334155;
+  border: 1px solid #94a3b8;
+}
+
+.matrix-rank-badge.rank-3 {
+  background: #ffedd5;
+  color: #9a3412;
+  border: 1px solid #fb923c;
 }
 
 .matrix-table .num-cell {

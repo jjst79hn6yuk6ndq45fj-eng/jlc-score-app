@@ -384,7 +384,7 @@ export const TournamentBoardView: React.FC<TournamentBoardViewProps> = ({
               {board.rowsByRank.map((row) => {
                 const medal =
                   row.rank === 1
-                    ? '🥇'
+                    ? '👑'
                     : row.rank === 2
                       ? '🥈'
                       : row.rank === 3
@@ -711,50 +711,80 @@ export const TournamentBoardView: React.FC<TournamentBoardViewProps> = ({
                     </tr>
                   </thead>
                   <tbody>
-                    {matrixRows.map((row) => (
-                      <tr key={row.playerName}>
-                        <td className="num-cell">
-                          {row.rank !== null ? `${row.rank}${row.isTied ? 'T' : ''}` : '-'}
-                        </td>
-                        <td className="sticky-col name-cell">
-                          {row.startOrder !== null ? `#${row.startOrder} ` : ''}
-                          {row.playerName}
-                        </td>
-                        {DISCIPLINE_LIST.map((d) => {
-                          const cell = row.summary.scoresByDiscipline[d.id];
-                          const rec = cell.record;
-                          const isZeroed = Boolean(
-                            cell.linkedZeroNote || rec?.summary.disqualifiedZero
-                          );
-                          const isDeptWinner = row.disciplineRanks[d.id] === 1;
-                          const clickable = !isViewerOnly || Boolean(rec);
-                          return (
-                            <td key={d.id} className="num-cell">
-                              <button
-                                type="button"
-                                disabled={!clickable}
-                                className={`matrix-cell-btn ${rec ? 'has-score' : ''} ${
-                                  isZeroed ? 'zeroed' : ''
-                                } ${isDeptWinner ? 'dept-winner' : ''}`}
-                                onClick={() =>
-                                  handleCellAction(d.id, row.playerName, row.startOrder, rec)
-                                }
-                                title={
-                                  rec && isDeptWinner
-                                    ? `【部門賞1位】${d.name}: ${cell.effectiveScore}点`
-                                    : undefined
-                                }
-                              >
-                                {rec ? `${isDeptWinner ? '★' : ''}${cell.effectiveScore}` : '—'}
-                              </button>
-                            </td>
-                          );
-                        })}
-                        <td className="num-cell total-cell">
-                          <strong>{row.summary.totalScore}</strong>
-                        </td>
-                      </tr>
-                    ))}
+                    {matrixRows.map((row) => {
+                      const rowRankClass =
+                        row.rank === 1
+                          ? 'matrix-rank-1'
+                          : row.rank === 2
+                            ? 'matrix-rank-2'
+                            : row.rank === 3
+                              ? 'matrix-rank-3'
+                              : '';
+                      const rankIcon =
+                        row.rank === 1
+                          ? '👑'
+                          : row.rank === 2
+                            ? '🥈'
+                            : row.rank === 3
+                              ? '🥉'
+                              : null;
+                      return (
+                        <tr key={row.playerName} className={rowRankClass}>
+                          <td className="num-cell">
+                            {row.rank !== null ? (
+                              rankIcon ? (
+                                <span className={`matrix-rank-badge rank-${row.rank}`}>
+                                  {rankIcon}
+                                  {row.rank}
+                                  {row.isTied ? 'T' : ''}
+                                </span>
+                              ) : (
+                                `${row.rank}${row.isTied ? 'T' : ''}`
+                              )
+                            ) : (
+                              '-'
+                            )}
+                          </td>
+                          <td className="sticky-col name-cell">
+                            {row.startOrder !== null ? `#${row.startOrder} ` : ''}
+                            {row.playerName}
+                          </td>
+                          {DISCIPLINE_LIST.map((d) => {
+                            const cell = row.summary.scoresByDiscipline[d.id];
+                            const rec = cell.record;
+                            const isZeroed = Boolean(
+                              cell.linkedZeroNote || rec?.summary.disqualifiedZero
+                            );
+                            const isDeptWinner = row.disciplineRanks[d.id] === 1;
+                            const clickable = !isViewerOnly || Boolean(rec);
+                            return (
+                              <td key={d.id} className="num-cell">
+                                <button
+                                  type="button"
+                                  disabled={!clickable}
+                                  className={`matrix-cell-btn ${rec ? 'has-score' : ''} ${
+                                    isZeroed ? 'zeroed' : ''
+                                  } ${isDeptWinner ? 'dept-winner' : ''}`}
+                                  onClick={() =>
+                                    handleCellAction(d.id, row.playerName, row.startOrder, rec)
+                                  }
+                                  title={
+                                    rec && isDeptWinner
+                                      ? `【部門賞1位】${d.name}: ${cell.effectiveScore}点`
+                                      : undefined
+                                  }
+                                >
+                                  {rec ? `${isDeptWinner ? '★' : ''}${cell.effectiveScore}` : '—'}
+                                </button>
+                              </td>
+                            );
+                          })}
+                          <td className="num-cell total-cell">
+                            <strong>{row.summary.totalScore}</strong>
+                          </td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>
