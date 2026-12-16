@@ -1,12 +1,16 @@
-import { PlayerProfile, ScoreRecord, SyncRole, TeamSyncConfig } from '../types/jlc';
+import { PlayerProfile, ScoreRecord, SyncRole, TeamSyncConfig, TournamentEventConfig } from '../types/jlc';
 import {
+  clearEventConfigDirtyIfUnchanged,
   clearPendingSyncIds,
   clearPlayersDirtyIfUnchanged,
+  getEventConfigDirtyToken,
   getPlayersDirtyToken,
   loadAllRecords,
   loadPendingSyncIds,
   loadPlayers,
+  loadTournamentEventConfig,
   markPlayersDirty,
+  mergeIncomingEventConfig,
   mergeIncomingPlayers,
   mergeIncomingRecords,
   saveSyncConfig,
@@ -17,6 +21,7 @@ export interface SyncResult {
   message: string;
   records?: ScoreRecord[];
   players?: PlayerProfile[];
+  eventConfig?: TournamentEventConfig;
   pushedCount: number;
   pulledCount: number;
   pushedPlayersCount?: number;
@@ -123,9 +128,13 @@ export async function syncWithGas(
     let pushedCount = 0;
     let pushedPlayersCount = 0;
     const dirtyTokenAtStart = getPlayersDirtyToken();
+    const dirtyConfigTokenAtStart = getEventConfigDirtyToken();
     const shouldPushPlayers =
       !isViewer &&
       (pushAll || Boolean(options?.forcePushPlayers) || Boolean(dirtyTokenAtStart));
+    const shouldPushConfig =
+      !isViewer &&
+      (pushAll || Boolean(options?.forcePushPlayers) || Boolean(dirtyConfigTokenAtStart));
 
     if (!isViewer) {
       const allLocal = loadAllRecords(true);
@@ -135,7 +144,12 @@ export async function syncWithGas(
         ? allLocal
         : allLocal.filter((r) => pendingIds.has(r.id));
 
-      if (toPush.length > 0 || pushAll || (shouldPushPlayers && allPlayers.length > 0)) {
+      if (
+        toPush.length > 0 ||
+        pushAll ||
+        (shouldPushPlayers && allPlayers.length > 0) ||
+        shouldPushConfig
+      ) {
         const postRes = await fetch(gasUrl, {
           method: 'POST',
           headers: { 'Content-Type': 'text/plain;charset=utf-8' },
@@ -146,6 +160,7 @@ export async function syncWithGas(
             editorPasscode: (config.editorPasscode ?? '').trim(),
             records: toPush,
             players: shouldPushPlayers ? allPlayers : [],
+            eventConfig: shouldPushConfig ? loadTournamentEventConfig() : undefined,
           }),
         });
         if (!postRes.ok) {
@@ -163,6 +178,9 @@ export async function syncWithGas(
         if (shouldPushPlayers) {
           // 通信中に新たな選手編集が入った場合はフラグを残して次回送信する
           clearPlayersDirtyIfUnchanged(dirtyTokenAtStart);
+        }
+        if (shouldPushConfig) {
+          clearEventConfigDirtyIfUnchanged(dirtyConfigTokenAtStart);
         }
       }
     }
@@ -182,6 +200,7 @@ export async function syncWithGas(
       error?: string;
       records?: ScoreRecord[];
       players?: PlayerProfile[];
+      eventConfig?: TournamentEventConfig | null;
       writeProtected?: boolean;
       serverTime?: string;
     };
@@ -197,6 +216,9 @@ export async function syncWithGas(
     const activeRemotePlayersCount = remotePlayers.filter((p) => p && !p.deleted).length;
     const mergedPlayers =
       remotePlayers.length > 0 ? mergeIncomingPlayers(remotePlayers) : loadPlayers();
+    const mergedEventConfig = getJson.eventConfig
+      ? mergeIncomingEventConfig(getJson.eventConfig)
+      : loadTournamentEventConfig();
 
     // サーバー側に名簿が空で、手元に未削除名簿があるのに今回未送信だった場合は次回送る
     if (
@@ -229,6 +251,7 @@ export async function syncWithGas(
       message,
       records: merged,
       players: mergedPlayers,
+      eventConfig: mergedEventConfig,
       pushedCount,
       pulledCount: remoteRecords.length,
       pushedPlayersCount,

@@ -1,8 +1,17 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { PlayerProfile, ScoreRecord, SyncRole, TeamSyncConfig } from '../types/jlc';
+import {
+  COMPETITION_CLASSES,
+  DISCIPLINE_LIST,
+  PlayerProfile,
+  ScoreRecord,
+  SyncRole,
+  TeamSyncConfig,
+  TournamentEventConfig,
+} from '../types/jlc';
 import {
   exportRecordsToCsv,
   exportRecordsToJson,
+  getEnabledDisciplinesForClass,
   isPlayerParticipating,
   mergeIncomingPlayers,
   mergeIncomingRecords,
@@ -23,11 +32,14 @@ interface SettingsViewProps {
   isViewerOnly: boolean;
   pendingSyncCount: number;
   syncConfig: TeamSyncConfig;
+  eventConfig?: TournamentEventConfig;
   onUpdateSyncConfig: (cfg: TeamSyncConfig) => void;
   onRecordsReplaced: (records: ScoreRecord[]) => void;
   onPlayersReplaced: (players: PlayerProfile[]) => void;
+  onEventConfigReplaced?: (cfg: TournamentEventConfig) => void;
   onOpenNewPlayer: () => void;
   onOpenEntrySelect: () => void;
+  onOpenDisciplinesConfig?: () => void;
   onEditPlayer: (player: PlayerProfile) => void;
   onDeletePlayer: (id: string) => void;
   onMovePlayerOrder: (id: string, direction: -1 | 1) => void;
@@ -43,11 +55,14 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   isViewerOnly,
   pendingSyncCount,
   syncConfig,
+  eventConfig,
   onUpdateSyncConfig,
   onRecordsReplaced,
   onPlayersReplaced,
+  onEventConfigReplaced,
   onOpenNewPlayer,
   onOpenEntrySelect,
+  onOpenDisciplinesConfig,
   onEditPlayer,
   onDeletePlayer,
   onMovePlayerOrder,
@@ -89,6 +104,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     if (res.ok && res.records) {
       onRecordsReplaced(res.records);
       if (res.players) onPlayersReplaced(res.players);
+      if (res.eventConfig && onEventConfigReplaced) {
+        onEventConfigReplaced(res.eventConfig);
+      }
       setDraftConfig((prev) => ({
         ...prev,
         writeProtected: res.writeProtected,
@@ -337,6 +355,53 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               })}
             </div>
           )}
+        </div>
+      )}
+
+      {/* クラス別 実施競技設定カード（大会用・入力係のみ） */}
+      {IS_TOURNAMENT && !isViewerOnly && eventConfig && onOpenDisciplinesConfig && (
+        <div className="card">
+          <div className="card-title">
+            <span>🎯 クラス別 実施競技の設定</span>
+            <button
+              type="button"
+              className="btn btn-forest btn-sm"
+              onClick={onOpenDisciplinesConfig}
+            >
+              ⚙ 競技を変更する
+            </button>
+          </div>
+          <p style={{ margin: '0 0 8px', fontSize: '0.78rem', color: 'var(--text-sub)' }}>
+            3競技だけの大会や、プロ・ジュニア・レディースで実施種目が違う場合に使います。
+          </p>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+            {COMPETITION_CLASSES.map((cls) => {
+              const ids = getEnabledDisciplinesForClass(eventConfig, cls);
+              const names = DISCIPLINE_LIST.filter((d) => ids.includes(d.id))
+                .map((d) => d.shortName)
+                .join('・');
+              return (
+                <div
+                  key={cls}
+                  style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    gap: 8,
+                    padding: '6px 8px',
+                    borderRadius: 8,
+                    background: 'var(--bg-soft)',
+                    fontSize: '0.8rem',
+                  }}
+                >
+                  <strong>{cls}</strong>
+                  <span style={{ color: 'var(--forest-800)', fontWeight: 700, textAlign: 'right' }}>
+                    {ids.length}種目（{names}）
+                  </span>
+                </div>
+              );
+            })}
+          </div>
         </div>
       )}
 

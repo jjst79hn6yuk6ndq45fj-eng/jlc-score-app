@@ -1,11 +1,15 @@
 import {
+  ALL_DISCIPLINE_IDS,
+  COMPETITION_CLASSES,
   CompetitionClass,
   DISCIPLINE_LIST,
   DisciplineId,
   FellingInput,
   PlayerProfile,
   ScoreRecord,
+  TournamentEventConfig,
 } from '../types/jlc';
+import { getEnabledDisciplinesForClass } from '../storage/repository';
 import { calculateCombinedSummary, CombinedSummaryResult } from './calculate';
 
 export type TournamentClassFilter = CompetitionClass | 'all';
@@ -29,7 +33,10 @@ export interface TournamentPlayerRow {
   isTied: boolean;
   /** 各種目のクラス内順位（1位=部門賞、未実施や有効得点0はnull） */
   disciplineRanks: Record<DisciplineId, number | null>;
-  /** 5種目合算結果（連動0点ルール含む） */
+  /** この選手のクラスで実施する競技一覧と予定種目数 */
+  enabledDisciplines: DisciplineId[];
+  expectedCount: number;
+  /** 合算結果（連動0点ルール含む） */
   summary: CombinedSummaryResult;
   /** 最も新しい記録更新日時 */
   latestUpdatedAt: string | null;
@@ -54,6 +61,8 @@ export interface TournamentBoardData {
   totalTrialsCompleted: number;
   totalTrialsExpected: number;
   progressPercent: number;
+  /** 現在表示対象となっている実施競技一覧 */
+  activeDisciplines: DisciplineId[];
   /** 順位順（JLC公式同点規定でソート） */
   rowsByRank: TournamentPlayerRow[];
   /** 出走順（ゼッケン番号昇順→名前順） */
@@ -166,7 +175,8 @@ export function buildTournamentBoard(
   players: PlayerProfile[],
   targetDate: string,
   classFilter: TournamentClassFilter = 'all',
-  todayDate?: string
+  todayDate?: string,
+  eventConfig?: TournamentEventConfig
 ): TournamentBoardData {
   const dayRecords = records.filter((r) => !r.deleted && r.date === targetDate);
   const activePlayers = players.filter((p) => !p.deleted);
@@ -228,7 +238,8 @@ export function buildTournamentBoard(
       continue;
     }
 
-    const summary = calculateCombinedSummary(seed.records);
+    const enabledDisciplines = getEnabledDisciplinesForClass(eventConfig, compClass);
+    const summary = calculateCombinedSummary(seed.records, enabledDisciplines);
     const startOrder =
       typeof seed.profile?.startOrder === 'number' &&
       Number.isFinite(seed.profile.startOrder) &&
@@ -244,12 +255,32 @@ export function buildTournamentBoard(
       rank: null,
       isTied: false,
       disciplineRanks: emptyDisciplineRanks(),
+      enabledDisciplines,
+      expectedCount: enabledDisciplines.length,
       summary,
       latestUpdatedAt: latestRec?.updatedAt ?? null,
     });
   }
 
-  // 種目別順位（部門賞）と1位リーダーを算出（有効得点 > 0 の選手のみ対象）
+  // 表示対象の実施競技一覧を決定
+  let activeDisciplines: DisciplineId[];
+  if (classFilter !== 'all') {
+    activeDisciplines = getEnabledDisciplinesForClass(eventConfig, classFilter);
+  } else if (rawRows.length > 0) {
+    const unionSet = new Set<DisciplineId>();
+    for (const r of rawRows) {
+      for (const d of r.enabledDisciplines) unionSet.add(d);
+    }
+    activeDisciplines = ALL_DISCIPLINE_IDS.filter((d) => unionSet.has(d));
+  } else {
+    const unionSet = new Set<DisciplineId>();
+    for (const cls of COMPETITION_CLASSES) {
+      for (const d of getEnabledDisciplinesForClass(eventConfig, cls)) unionSet.add(d);
+    }
+    activeDisciplines = ALL_DISCIPLINE_IDS.filter((d) => unionSet.has(d));
+  }
+
+  // 種目別順位（部門賞）と1位リーダーを算出（実施対象 かつ 有効得点 > 0 の選手のみ対象）
   const disciplineLeaders: Record<DisciplineId, DisciplineLeaderInfo | null> = {
     felling: null,
     chainFitting: null,
@@ -261,6 +292,7 @@ export function buildTournamentBoard(
   for (const meta of DISCIPLINE_LIST) {
     const disc = meta.id;
     const candidates = rawRows.filter((r) => {
+      if (!r.enabledDisciplines.includes(disc)) return false;
       const cell = r.summary.scoresByDiscipline[disc];
       return Boolean(cell.record) && cell.effectiveScore > 0;
     });
@@ -306,19 +338,26 @@ export function buildTournamentBoard(
   }
 
   const totalPlayers = rawRows.length;
-  const finishedAllCount = rawRows.filter((r) => r.summary.completedCount === 5).length;
+  const finishedAllCount = rawRows.filter(
+    (r) => r.expectedCount > 0 && r.summary.completedCount >= r.expectedCount
+  ).length;
   const totalTrialsCompleted = rawRows.reduce((acc, r) => acc + r.summary.completedCount, 0);
-  const totalTrialsExpected = totalPlayers * 5;
+  const totalTrialsExpected = rawRows.reduce((acc, r) => acc + r.expectedCount, 0);
   const progressPercent =
     totalTrialsExpected > 0
       ? Math.round((totalTrialsCompleted / totalTrialsExpected) * 100)
       : 0;
 
-  // 種目別進捗＋次走者（出走順で該当種目が未入力の先頭選手）
-  const disciplineStats: DisciplineProgressStat[] = DISCIPLINE_LIST.map((meta) => {
+  // 種目別進捗＋次走者（実施対象競技のみ。出走順で対象かつ未入力の先頭選手）
+  const disciplineStats: DisciplineProgressStat[] = DISCIPLINE_LIST.filter((meta) =>
+    activeDisciplines.includes(meta.id)
+  ).map((meta) => {
     let completedCount = 0;
+    let eligiblePlayers = 0;
     let nextPlayer: TournamentPlayerRow | null = null;
     for (const row of rowsByOrder) {
+      if (!row.enabledDisciplines.includes(meta.id)) continue;
+      eligiblePlayers++;
       if (row.summary.scoresByDiscipline[meta.id].record) {
         completedCount++;
       } else if (!nextPlayer) {
@@ -330,7 +369,7 @@ export function buildTournamentBoard(
       name: meta.name,
       shortName: meta.shortName,
       completedCount,
-      totalPlayers,
+      totalPlayers: eligiblePlayers,
       nextPlayer,
     };
   });
@@ -349,6 +388,7 @@ export function buildTournamentBoard(
     totalTrialsCompleted,
     totalTrialsExpected,
     progressPercent,
+    activeDisciplines,
     rowsByRank: sortedForRank,
     rowsByOrder,
     disciplineStats,
@@ -364,6 +404,7 @@ export function formatTournamentBoardForShare(
 ): string {
   const title = teamName ? `【${teamName} 大会速報】` : '【JLC大会 速報順位表】';
   const classLabel = board.classFilter === 'all' ? '全クラス' : board.classFilter;
+  const activeMetas = DISCIPLINE_LIST.filter((d) => board.activeDisciplines.includes(d.id));
   const lines: string[] = [
     title,
     `日付: ${board.targetDate} / 区分: ${classLabel}`,
@@ -375,22 +416,27 @@ export function formatTournamentBoardForShare(
     const rankStr = row.rank !== null ? `${row.rank}位${row.isTied ? '(同)' : ''}` : '待機';
     const orderStr = row.startOrder !== null ? `#${row.startOrder} ` : '';
     const penStr = row.summary.totalPenalty > 0 ? ` 減点-${row.summary.totalPenalty}` : '';
-    const breakdown = DISCIPLINE_LIST.map((d) => {
-      const item = row.summary.scoresByDiscipline[d.id];
-      return `${d.shortName}:${item.record ? item.effectiveScore : '-'}`;
-    }).join(' ');
+    const breakdown = activeMetas
+      .map((d) => {
+        if (!row.enabledDisciplines.includes(d.id)) return `${d.shortName}:対象外`;
+        const item = row.summary.scoresByDiscipline[d.id];
+        return `${d.shortName}:${item.record ? item.effectiveScore : '-'}`;
+      })
+      .join(' ');
     lines.push(
-      `${rankStr} ${orderStr}${row.playerName} : ${row.summary.totalScore}点 (${row.summary.completedCount}/5種目${penStr})`
+      `${rankStr} ${orderStr}${row.playerName} : ${row.summary.totalScore}点 (${row.summary.completedCount}/${row.expectedCount}種目${penStr})`
     );
     lines.push(`   ${breakdown}`);
   }
 
-  const leaderLines = DISCIPLINE_LIST.map((d) => {
-    const leader = board.disciplineLeaders[d.id];
-    if (!leader) return null;
-    const names = leader.winners.join('・');
-    return `${d.shortName}: ${names} (${leader.score}点${leader.isTied ? ' 同率' : ''})`;
-  }).filter((v): v is string => Boolean(v));
+  const leaderLines = activeMetas
+    .map((d) => {
+      const leader = board.disciplineLeaders[d.id];
+      if (!leader) return null;
+      const names = leader.winners.join('・');
+      return `${d.shortName}: ${names} (${leader.score}点${leader.isTied ? ' 同率' : ''})`;
+    })
+    .filter((v): v is string => Boolean(v));
 
   if (leaderLines.length > 0) {
     lines.push('------------------');

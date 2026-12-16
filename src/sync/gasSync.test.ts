@@ -1,16 +1,24 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   clearPlayersDirtyIfUnchanged,
+  getEventConfigDirtyToken,
   getPlayersDirtyToken,
   hasPlayersDirty,
   loadPlayers,
+  loadTournamentEventConfig,
   markPlayersDirty,
   mergeIncomingPlayers,
+  saveTournamentEventConfig,
   syncPlayersFromRecords,
   upsertPlayer,
 } from '../storage/repository';
 import { syncWithGas } from './gasSync';
-import { PlayerProfile, ScoreRecord, TeamSyncConfig } from '../types/jlc';
+import {
+  PlayerProfile,
+  ScoreRecord,
+  TeamSyncConfig,
+  TournamentEventConfig,
+} from '../types/jlc';
 import { createInitialPayload } from '../scoring/calculate';
 
 function createMemoryStorage(): Storage {
@@ -215,5 +223,92 @@ describe('選手名簿同期と競合対策', () => {
     expect(merged[0].id).toBe('cloud_yamada_id');
     expect(merged[0].startOrder).toBe(5);
     expect(merged[0].chainsawGroup).toBe(2);
+  });
+
+  it('クラス別競技設定(eventConfig)がPOST送信・Dirtyクリアされ、GETで最新設定を受信取り込みできる', async () => {
+    const localConfig: TournamentEventConfig = {
+      classDisciplines: {
+        'プロフェッショナル': ['chainFitting', 'combinedCuts', 'precisionBucking'],
+        'ジュニア(U24)': ['chainFitting', 'combinedCuts', 'precisionBucking'],
+        'レディース': ['chainFitting', 'combinedCuts', 'precisionBucking'],
+      },
+      updatedAt: '2026-12-16T08:00:00.000Z',
+    };
+    saveTournamentEventConfig(localConfig, true);
+    expect(getEventConfigDirtyToken()).not.toBeNull();
+
+    const remoteNewerConfig: TournamentEventConfig = {
+      classDisciplines: {
+        'プロフェッショナル': ['felling', 'chainFitting', 'combinedCuts', 'precisionBucking', 'limbing'],
+        'ジュニア(U24)': ['chainFitting', 'combinedCuts', 'precisionBucking'],
+        'レディース': ['chainFitting', 'limbing'],
+      },
+      updatedAt: '2026-12-16T09:00:00.000Z',
+    };
+
+    const postedBodies: Array<{ eventConfig?: TournamentEventConfig }> = [];
+    const fetchMock = vi.fn(async (_input: unknown, init?: RequestInit) => {
+      if (init?.method === 'POST') {
+        postedBodies.push(JSON.parse(String(init.body)));
+        return new Response(
+          JSON.stringify({ ok: true, count: 0, playersCount: 0 }),
+          { status: 200 }
+        );
+      }
+      return new Response(
+        JSON.stringify({
+          ok: true,
+          records: [],
+          players: [],
+          eventConfig: remoteNewerConfig,
+        }),
+        { status: 200 }
+      );
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const res = await syncWithGas(mkConfig());
+    expect(res.ok).toBe(true);
+    expect(postedBodies).toHaveLength(1);
+    expect(postedBodies[0].eventConfig?.classDisciplines['プロフェッショナル']).toEqual([
+      'chainFitting',
+      'combinedCuts',
+      'precisionBucking',
+    ]);
+    expect(getEventConfigDirtyToken()).toBeNull();
+    expect(loadTournamentEventConfig().classDisciplines['レディース']).toEqual([
+      'chainFitting',
+      'limbing',
+    ]);
+  });
+
+  it('旧版GAS(eventConfig無しレスポンス)でもエラーにならず現在の設定を保持する', async () => {
+    saveTournamentEventConfig(
+      {
+        classDisciplines: {
+          'プロフェッショナル': ['chainFitting', 'combinedCuts', 'precisionBucking'],
+          'ジュニア(U24)': ['chainFitting', 'combinedCuts', 'precisionBucking'],
+          'レディース': ['chainFitting', 'combinedCuts', 'precisionBucking'],
+        },
+        updatedAt: '2026-12-16T08:00:00.000Z',
+      },
+      false
+    );
+
+    const fetchMock = vi.fn(async () => {
+      return new Response(
+        JSON.stringify({ ok: true, records: [], players: [] }),
+        { status: 200 }
+      );
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const res = await syncWithGas(mkConfig({ role: 'viewer', editorPasscode: '' }));
+    expect(res.ok).toBe(true);
+    expect(loadTournamentEventConfig().classDisciplines['プロフェッショナル']).toEqual([
+      'chainFitting',
+      'combinedCuts',
+      'precisionBucking',
+    ]);
   });
 });

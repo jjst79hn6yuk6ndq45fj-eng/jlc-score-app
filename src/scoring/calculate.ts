@@ -1,4 +1,5 @@
 import {
+  ALL_DISCIPLINE_IDS,
   ChainFittingInput,
   CombinedCutsInput,
   DisciplineId,
@@ -712,19 +713,28 @@ export function calculateDisciplineScore(
   }
 }
 
-/** 総合スコアシートの5種目集計（連動0点ルールを反映） */
+/** 総合スコアシートの集計（対象競技のみ合算・連動0点ルールを反映） */
 export interface CombinedSummaryResult {
   totalScore: number;
   totalPenalty: number;
   completedCount: number;
   chainZeroedByLaterEvent: boolean;
   laterEventsZeroedByChain: boolean;
-  /** WLC日本代表選考の目安基準（1,200点）達成状況 */
+  /** WLC日本代表選考の目安基準（5種目実施時の1,200点）達成状況 */
   wlcTargetReached: boolean;
   scoresByDiscipline: Record<DisciplineId, { record: ScoreRecord | null; effectiveScore: number; penalty: number; linkedZeroNote?: string }>;
 }
 
-export function calculateCombinedSummary(recordsForSession: ScoreRecord[]): CombinedSummaryResult {
+export function calculateCombinedSummary(
+  recordsForSession: ScoreRecord[],
+  enabledDisciplines?: DisciplineId[]
+): CombinedSummaryResult {
+  const activeIds =
+    enabledDisciplines && enabledDisciplines.length > 0
+      ? enabledDisciplines
+      : ALL_DISCIPLINE_IDS;
+  const enabledSet = new Set<DisciplineId>(activeIds);
+
   // 同じ種目が複数ある場合は最新updatedAtを採用
   const latestMap: Partial<Record<DisciplineId, ScoreRecord>> = {};
   for (const rec of recordsForSession) {
@@ -735,29 +745,38 @@ export function calculateCombinedSummary(recordsForSession: ScoreRecord[]): Comb
     }
   }
 
-  const combinedRec = latestMap.combinedCuts ?? null;
-  const precisionRec = latestMap.precisionBucking ?? null;
-  const chainRec = latestMap.chainFitting ?? null;
+  const combinedRec = enabledSet.has('combinedCuts') ? latestMap.combinedCuts ?? null : null;
+  const precisionRec = enabledSet.has('precisionBucking') ? latestMap.precisionBucking ?? null : null;
+  const chainRec = enabledSet.has('chainFitting') ? latestMap.chainFitting ?? null : null;
 
-  // 合わせ輪切り・接地丸太でチェン不具合があれば着脱を0点連動
+  // 合わせ輪切り・接地丸太でチェン不具合があれば着脱を0点連動（両方とも実施対象時のみ）
   const chainZeroedByLaterEvent = Boolean(
-    combinedRec?.summary.triggersChainZeroLink || precisionRec?.summary.triggersChainZeroLink
+    enabledSet.has('chainFitting') &&
+      (combinedRec?.summary.triggersChainZeroLink || precisionRec?.summary.triggersChainZeroLink)
   );
 
-  // 着脱が3分以上/未完了なら輪切り2種目も0点（ルール4.5.2）
+  // 着脱が3分以上/未完了なら輪切り2種目も0点（ルール4.5.2・該当競技実施時のみ）
   const chainPayload = chainRec?.payload as ChainFittingInput | undefined;
   const chainAvg = chainRec?.summary.avgTimeSec ?? null;
+  const hasLaterWheelEvents =
+    enabledSet.has('combinedCuts') || enabledSet.has('precisionBucking');
   const laterEventsZeroedByChain = Boolean(
-    chainPayload && (chainPayload.incompleteOrOver3Min || (chainAvg !== null && chainAvg >= 180))
+    enabledSet.has('chainFitting') &&
+      hasLaterWheelEvents &&
+      chainPayload &&
+      (chainPayload.incompleteOrOver3Min || (chainAvg !== null && chainAvg >= 180))
   );
 
-  const ids: DisciplineId[] = ['felling', 'chainFitting', 'combinedCuts', 'precisionBucking', 'limbing'];
   const scoresByDiscipline = {} as CombinedSummaryResult['scoresByDiscipline'];
   let totalScore = 0;
   let totalPenalty = 0;
   let completedCount = 0;
 
-  for (const id of ids) {
+  for (const id of ALL_DISCIPLINE_IDS) {
+    if (!enabledSet.has(id)) {
+      scoresByDiscipline[id] = { record: null, effectiveScore: 0, penalty: 0 };
+      continue;
+    }
     const rec = latestMap[id] ?? null;
     if (!rec) {
       scoresByDiscipline[id] = { record: null, effectiveScore: 0, penalty: 0 };
@@ -792,7 +811,7 @@ export function calculateCombinedSummary(recordsForSession: ScoreRecord[]): Comb
     completedCount,
     chainZeroedByLaterEvent,
     laterEventsZeroedByChain,
-    wlcTargetReached: totalScore >= 1200,
+    wlcTargetReached: enabledSet.size === 5 && totalScore >= 1200,
     scoresByDiscipline,
   };
 }

@@ -12,8 +12,9 @@ import {
   PlayerProfile,
   PrecisionBuckingInput,
   ScoreRecord,
+  TournamentEventConfig,
 } from '../types/jlc';
-import { createInitialPayload } from './calculate';
+import { calculateCombinedSummary, createInitialPayload } from './calculate';
 
 function mkPlayer(
   name: string,
@@ -317,5 +318,98 @@ describe('大会ライブボード集計・公式同点規定', () => {
     expect(shareText).toContain('【種目別トップ（部門賞）】');
     expect(shareText).toContain('伐倒: 選手B (620点)');
     expect(shareText).toContain('着脱: 選手A・選手C (120点 同率)');
+  });
+
+  it('クラス別の実施競技設定（3競技・2競技等）で集計・進捗・連動0点・部門賞が正しく動作すること', () => {
+    const eventConfig: TournamentEventConfig = {
+      classDisciplines: {
+        'プロフェッショナル': ['chainFitting', 'combinedCuts', 'precisionBucking'],
+        'ジュニア(U24)': ['chainFitting', 'limbing'],
+        'レディース': ['chainFitting', 'combinedCuts', 'precisionBucking'],
+      },
+      updatedAt: '2026-12-16T08:00:00.000Z',
+    };
+
+    const players: PlayerProfile[] = [
+      mkPlayer('プロA', 1, 'プロフェッショナル'),
+      mkPlayer('ジュニアB', 2, 'ジュニア(U24)'),
+    ];
+
+    const records: ScoreRecord[] = [
+      // プロA: 輪切り系3種目 + 対象外の伐倒(650点)が混入していても合算されないこと
+      mkRecord('プロA', 'felling', 650, 0),
+      mkRecord('プロA', 'chainFitting', 120, 0),
+      mkRecord('プロA', 'combinedCuts', 180, 0),
+      mkRecord('プロA', 'precisionBucking', 240, 0),
+      // ジュニアB: 着脱が未完(0点) + 枝払い(380点)。輪切り2種目不実施のため連動フラグは立っても合算に影響なし
+      mkRecord('ジュニアB', 'chainFitting', 0, 0, {
+        competitionClass: 'ジュニア(U24)',
+        incompleteChain: true,
+      }),
+      mkRecord('ジュニアB', 'limbing', 380, 0, {
+        competitionClass: 'ジュニア(U24)',
+      }),
+    ];
+
+    // プロ絞込：3種目のみ対象・3/3完走・伐倒650点は除外
+    const proBoard = buildTournamentBoard(
+      records,
+      players,
+      '2026-12-13',
+      'プロフェッショナル',
+      undefined,
+      eventConfig
+    );
+    expect(proBoard.activeDisciplines).toEqual([
+      'chainFitting',
+      'combinedCuts',
+      'precisionBucking',
+    ]);
+    expect(proBoard.totalPlayers).toBe(1);
+    expect(proBoard.finishedAllCount).toBe(1);
+    expect(proBoard.totalTrialsExpected).toBe(3);
+    expect(proBoard.totalTrialsCompleted).toBe(3);
+    expect(proBoard.progressPercent).toBe(100);
+    expect(proBoard.disciplineStats.map((s) => s.discipline)).toEqual([
+      'chainFitting',
+      'combinedCuts',
+      'precisionBucking',
+    ]);
+    expect(proBoard.rowsByRank[0].summary.totalScore).toBe(540);
+    expect(proBoard.rowsByRank[0].summary.completedCount).toBe(3);
+    expect(proBoard.disciplineLeaders.felling).toBeNull();
+    expect(formatTournamentBoardForShare(proBoard, 'NTC')).toContain('(3/3種目');
+
+    // 全クラス表示：実施競技は和集合（4種目）、総試技分母はプロ3 + ジュニア2 = 5
+    const allBoard = buildTournamentBoard(
+      records,
+      players,
+      '2026-12-13',
+      'all',
+      undefined,
+      eventConfig
+    );
+    expect(allBoard.activeDisciplines).toEqual([
+      'chainFitting',
+      'combinedCuts',
+      'precisionBucking',
+      'limbing',
+    ]);
+    expect(allBoard.totalTrialsExpected).toBe(5);
+    expect(allBoard.totalTrialsCompleted).toBe(5);
+    expect(allBoard.finishedAllCount).toBe(2);
+
+    // 5種目未満では1,200点超えでも wlcTargetReached は false、対象外種目の連動0点は発生しない
+    const over1200ThreeDisc = calculateCombinedSummary(
+      [
+        mkRecord('テスト', 'felling', 650, 0),
+        mkRecord('テスト', 'combinedCuts', 250, 0, { triggersChainZeroLink: true }),
+        mkRecord('テスト', 'limbing', 400, 0),
+      ],
+      ['felling', 'combinedCuts', 'limbing']
+    );
+    expect(over1200ThreeDisc.totalScore).toBe(1300);
+    expect(over1200ThreeDisc.wlcTargetReached).toBe(false);
+    expect(over1200ThreeDisc.chainZeroedByLaterEvent).toBe(false);
   });
 });

@@ -1,10 +1,14 @@
 import {
+  ALL_DISCIPLINE_IDS,
+  COMPETITION_CLASSES,
+  CompetitionClass,
   DISCIPLINE_LIST,
   DisciplineId,
   PlayerProfile,
   ScoreRecord,
   SyncRole,
   TeamSyncConfig,
+  TournamentEventConfig,
 } from '../types/jlc';
 import { CombinedSummaryResult } from '../scoring/calculate';
 import { STORAGE_PREFIX } from '../config/appVariant';
@@ -17,6 +21,8 @@ const PENDING_PLAYERS_KEY = `${STORAGE_PREFIX}jlc_players_dirty_v1`;
 const SYNC_CONFIG_KEY = `${STORAGE_PREFIX}jlc_team_sync_config_v1`;
 const LAST_PROFILE_KEY = `${STORAGE_PREFIX}jlc_last_profile_v1`;
 const GUIDE_DISMISSED_KEY = `${STORAGE_PREFIX}jlc_guide_dismissed_v1`;
+const EVENT_CONFIG_KEY = `${STORAGE_PREFIX}jlc_event_config_v1`;
+const PENDING_EVENT_CONFIG_KEY = `${STORAGE_PREFIX}jlc_event_config_dirty_v1`;
 
 export interface LastProfile {
   playerName: string;
@@ -252,6 +258,115 @@ export function saveGuideDismissed(dismissed: boolean): void {
   } catch {
     // ストレージ不可環境では無視
   }
+}
+
+/** クラス別実施競技設定のデフォルト（全クラス全5種目） */
+export function defaultTournamentEventConfig(): TournamentEventConfig {
+  return {
+    classDisciplines: {
+      'プロフェッショナル': [...ALL_DISCIPLINE_IDS],
+      'ジュニア(U24)': [...ALL_DISCIPLINE_IDS],
+      'レディース': [...ALL_DISCIPLINE_IDS],
+    },
+    updatedAt: '',
+  };
+}
+
+/** 実施競技設定を正規化（定義順維持・重複除去・空なら全5種目にフォールバック） */
+export function normalizeTournamentEventConfig(
+  raw?: Partial<TournamentEventConfig> | null
+): TournamentEventConfig {
+  const def = defaultTournamentEventConfig();
+  const srcMap = raw?.classDisciplines;
+  for (const cls of COMPETITION_CLASSES) {
+    const rawList = srcMap?.[cls];
+    if (Array.isArray(rawList)) {
+      const validSet = new Set(
+        rawList.filter((id): id is DisciplineId => ALL_DISCIPLINE_IDS.includes(id))
+      );
+      const ordered = ALL_DISCIPLINE_IDS.filter((id) => validSet.has(id));
+      def.classDisciplines[cls] = ordered.length > 0 ? ordered : [...ALL_DISCIPLINE_IDS];
+    }
+  }
+  def.updatedAt = typeof raw?.updatedAt === 'string' ? raw.updatedAt : '';
+  return def;
+}
+
+export function getEnabledDisciplinesForClass(
+  config: TournamentEventConfig | null | undefined,
+  cls: CompetitionClass
+): DisciplineId[] {
+  const normalized = normalizeTournamentEventConfig(config);
+  return normalized.classDisciplines[cls] ?? [...ALL_DISCIPLINE_IDS];
+}
+
+export function getEventConfigDirtyToken(): string | null {
+  try {
+    return localStorage.getItem(PENDING_EVENT_CONFIG_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function markEventConfigDirty(): void {
+  try {
+    const token = `${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+    localStorage.setItem(PENDING_EVENT_CONFIG_KEY, token);
+  } catch {
+    // 無視
+  }
+}
+
+export function clearEventConfigDirtyIfUnchanged(expectedToken: string | null): void {
+  if (!expectedToken) return;
+  try {
+    if (localStorage.getItem(PENDING_EVENT_CONFIG_KEY) === expectedToken) {
+      localStorage.removeItem(PENDING_EVENT_CONFIG_KEY);
+    }
+  } catch {
+    // 無視
+  }
+}
+
+export function loadTournamentEventConfig(): TournamentEventConfig {
+  try {
+    const raw = localStorage.getItem(EVENT_CONFIG_KEY);
+    if (!raw) return defaultTournamentEventConfig();
+    const parsed = JSON.parse(raw) as Partial<TournamentEventConfig>;
+    return normalizeTournamentEventConfig(parsed);
+  } catch {
+    return defaultTournamentEventConfig();
+  }
+}
+
+export function saveTournamentEventConfig(
+  config: TournamentEventConfig,
+  markDirty = true
+): TournamentEventConfig {
+  const normalized = normalizeTournamentEventConfig(config);
+  try {
+    localStorage.setItem(EVENT_CONFIG_KEY, JSON.stringify(normalized));
+  } catch {
+    // 無視
+  }
+  if (markDirty) {
+    markEventConfigDirty();
+  }
+  return normalized;
+}
+
+export function mergeIncomingEventConfig(
+  incoming?: Partial<TournamentEventConfig> | null
+): TournamentEventConfig {
+  const local = loadTournamentEventConfig();
+  if (!incoming || !incoming.classDisciplines) {
+    return local;
+  }
+  const normalizedIncoming = normalizeTournamentEventConfig(incoming);
+  if (!local.updatedAt || (normalizedIncoming.updatedAt || '') >= local.updatedAt) {
+    return saveTournamentEventConfig(normalizedIncoming, false);
+  }
+  return local;
 }
 
 /** 出走順（ゼッケン番号）昇順 → 未設定は五十音・名前順で選手を並べる */
@@ -550,8 +665,13 @@ export function formatSummaryForShare(
   date: string,
   eventName: string,
   competitionClass: string,
-  summary: CombinedSummaryResult
+  summary: CombinedSummaryResult,
+  enabledDisciplines?: DisciplineId[]
 ): string {
+  const targetMetas =
+    enabledDisciplines && enabledDisciplines.length > 0
+      ? DISCIPLINE_LIST.filter((d) => enabledDisciplines.includes(d.id))
+      : DISCIPLINE_LIST;
   const lines: string[] = [
     `【JLCスコア報告】`,
     `選手: ${playerName || '（未入力）'} (${competitionClass})`,
@@ -559,7 +679,7 @@ export function formatSummaryForShare(
     `------------------`,
   ];
 
-  for (const meta of DISCIPLINE_LIST) {
+  for (const meta of targetMetas) {
     const item = summary.scoresByDiscipline[meta.id];
     if (!item.record) {
       lines.push(`${meta.shortName}: 未計測`);

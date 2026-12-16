@@ -3,6 +3,12 @@
 /** 競技クラス（JLC大会規程準拠） */
 export type CompetitionClass = 'プロフェッショナル' | 'ジュニア(U24)' | 'レディース';
 
+export const COMPETITION_CLASSES: CompetitionClass[] = [
+  'プロフェッショナル',
+  'ジュニア(U24)',
+  'レディース',
+];
+
 /** チェンソーグループ（排気量・構造による区分） */
 export type ChainsawGroup = 1 | 2;
 
@@ -13,6 +19,23 @@ export type DisciplineId =
   | 'combinedCuts'
   | 'precisionBucking'
   | 'limbing';
+
+export const ALL_DISCIPLINE_IDS: DisciplineId[] = [
+  'felling',
+  'chainFitting',
+  'combinedCuts',
+  'precisionBucking',
+  'limbing',
+];
+
+/** クラスごとの実施競技マップ */
+export type ClassDisciplinesMap = Record<CompetitionClass, DisciplineId[]>;
+
+/** 大会ごとの実施競技設定 */
+export interface TournamentEventConfig {
+  classDisciplines: ClassDisciplinesMap;
+  updatedAt: string;
+}
 
 /** 1. 伐倒競技の入力データ（簡易方式） */
 export interface FellingInput {

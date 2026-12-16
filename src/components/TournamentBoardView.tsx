@@ -1,23 +1,27 @@
 import React, { useMemo, useState } from 'react';
 import {
+  COMPETITION_CLASSES,
   DISCIPLINE_LIST,
   DisciplineId,
   PlayerProfile,
   ScoreRecord,
   SyncState,
   TeamSyncConfig,
+  TournamentEventConfig,
 } from '../types/jlc';
 import {
   buildTournamentBoard,
   formatTournamentBoardForShare,
   TournamentClassFilter,
 } from '../scoring/tournament';
+import { getEnabledDisciplinesForClass } from '../storage/repository';
 
 type BoardSubMode = 'ranking' | 'progress' | 'matrix';
 
 interface TournamentBoardViewProps {
   records: ScoreRecord[];
   players: PlayerProfile[];
+  eventConfig: TournamentEventConfig;
   defaultDate: string;
   todayDate: string;
   totalRegisteredPlayers: number;
@@ -35,6 +39,7 @@ interface TournamentBoardViewProps {
   onInspectRecord: (record: ScoreRecord, startOrder?: number | null) => void;
   onOpenSettings: () => void;
   onOpenEntrySelect: () => void;
+  onOpenDisciplinesConfig: () => void;
 }
 
 const CLASS_FILTERS: { value: TournamentClassFilter; label: string }[] = [
@@ -50,6 +55,7 @@ const CLASS_FILTERS: { value: TournamentClassFilter; label: string }[] = [
 export const TournamentBoardView: React.FC<TournamentBoardViewProps> = ({
   records,
   players,
+  eventConfig,
   defaultDate,
   todayDate,
   totalRegisteredPlayers,
@@ -62,6 +68,7 @@ export const TournamentBoardView: React.FC<TournamentBoardViewProps> = ({
   onInspectRecord,
   onOpenSettings,
   onOpenEntrySelect,
+  onOpenDisciplinesConfig,
 }) => {
   const [selectedDate, setSelectedDate] = useState<string>(defaultDate);
   const [classFilter, setClassFilter] = useState<TournamentClassFilter>('all');
@@ -82,9 +89,33 @@ export const TournamentBoardView: React.FC<TournamentBoardViewProps> = ({
   const targetDate = selectedDate || defaultDate;
 
   const board = useMemo(
-    () => buildTournamentBoard(records, players, targetDate, classFilter, todayDate),
-    [records, players, targetDate, classFilter, todayDate]
+    () => buildTournamentBoard(records, players, targetDate, classFilter, todayDate, eventConfig),
+    [records, players, targetDate, classFilter, todayDate, eventConfig]
   );
+
+  const activeDisciplineMetas = useMemo(
+    () => DISCIPLINE_LIST.filter((d) => board.activeDisciplines.includes(d.id)),
+    [board.activeDisciplines]
+  );
+
+  const hasCustomDisciplines = useMemo(
+    () =>
+      COMPETITION_CLASSES.some(
+        (cls) => getEnabledDisciplinesForClass(eventConfig, cls).length < 5
+      ),
+    [eventConfig]
+  );
+
+  const uniformDiscCount = useMemo(() => {
+    if (classFilter !== 'all') return board.activeDisciplines.length;
+    if (
+      board.rowsByRank.length > 0 &&
+      board.rowsByRank.every((r) => r.expectedCount === board.rowsByRank[0].expectedCount)
+    ) {
+      return board.rowsByRank[0].expectedCount;
+    }
+    return null;
+  }, [classFilter, board.activeDisciplines.length, board.rowsByRank]);
 
   const participatingCount = useMemo(
     () => players.filter((p) => !p.deleted && p.participating !== false).length,
@@ -152,15 +183,26 @@ export const TournamentBoardView: React.FC<TournamentBoardViewProps> = ({
 
           <div className="live-status-actions">
           {!isViewerOnly && (
-            <button
-              type="button"
-              className="btn btn-forest btn-sm"
-              style={{ minHeight: 32, padding: '4px 10px', fontSize: '0.76rem' }}
-              onClick={onOpenEntrySelect}
-              title="名簿から出場メンバーを選択・順番変更"
-            >
-              👥 出場({participatingCount}/{totalRegisteredPlayers})
-            </button>
+            <>
+              <button
+                type="button"
+                className="btn btn-forest btn-sm"
+                style={{ minHeight: 32, padding: '4px 10px', fontSize: '0.76rem' }}
+                onClick={onOpenEntrySelect}
+                title="名簿から出場メンバーを選択・順番変更"
+              >
+                👥 出場({participatingCount}/{totalRegisteredPlayers})
+              </button>
+              <button
+                type="button"
+                className="btn btn-outline btn-sm"
+                style={{ minHeight: 32, padding: '4px 9px', fontSize: '0.76rem' }}
+                onClick={onOpenDisciplinesConfig}
+                title="クラスごとの実施競技（3競技など）を設定"
+              >
+                ⚙ 競技設定
+              </button>
+            </>
           )}
           {syncConfig.gasUrl ? (
             <>
@@ -265,6 +307,29 @@ export const TournamentBoardView: React.FC<TournamentBoardViewProps> = ({
               ))}
           </div>
         )}
+
+        {hasCustomDisciplines && (
+          <div className="event-disc-summary-bar">
+            <span>🎯 実施競技：</span>
+            {COMPETITION_CLASSES.map((cls) => {
+              const ids = getEnabledDisciplinesForClass(eventConfig, cls);
+              const shortNames = DISCIPLINE_LIST.filter((d) => ids.includes(d.id))
+                .map((d) => d.shortName)
+                .join('・');
+              const clsShort =
+                cls === 'プロフェッショナル'
+                  ? 'プロ'
+                  : cls === 'ジュニア(U24)'
+                    ? 'ジュニア'
+                    : 'レディース';
+              return (
+                <span key={cls} className="chip" style={{ fontSize: '0.7rem', padding: '1px 7px' }}>
+                  {clsShort} {ids.length}種目({shortNames})
+                </span>
+              );
+            })}
+          </div>
+        )}
       </div>
 
       {/* 全体進捗ヒーローカード */}
@@ -285,7 +350,8 @@ export const TournamentBoardView: React.FC<TournamentBoardViewProps> = ({
           </div>
           <div className="tp-badge-col">
             <span className="tp-count-chip">
-              全5種目完走 {board.finishedAllCount}/{board.totalPlayers}名
+              {uniformDiscCount !== null ? `全${uniformDiscCount}種目完走` : '全競技完走'}{' '}
+              {board.finishedAllCount}/{board.totalPlayers}名
             </span>
           </div>
         </div>
@@ -294,8 +360,13 @@ export const TournamentBoardView: React.FC<TournamentBoardViewProps> = ({
           <div className="progress-fill" style={{ width: `${board.progressPercent}%` }} />
         </div>
 
-        {/* 5種目別進捗チップ（タップで該当種目の出走順へ） */}
-        <div className="disc-progress-grid no-print">
+        {/* 実施種目別進捗チップ（タップで該当種目の出走順へ） */}
+        <div
+          className="disc-progress-grid no-print"
+          style={{
+            gridTemplateColumns: `repeat(${Math.max(1, board.disciplineStats.length)}, minmax(0, 1fr))`,
+          }}
+        >
           {board.disciplineStats.map((stat) => {
             const allDone =
               stat.totalPlayers > 0 && stat.completedCount >= stat.totalPlayers;
@@ -399,7 +470,11 @@ export const TournamentBoardView: React.FC<TournamentBoardViewProps> = ({
                         ? 'rank-3'
                         : '';
                 const wonDisciplines = DISCIPLINE_LIST.filter(
-                  (d) => row.disciplineRanks[d.id] === 1
+                  (d) =>
+                    row.enabledDisciplines.includes(d.id) && row.disciplineRanks[d.id] === 1
+                );
+                const playerDiscMetas = DISCIPLINE_LIST.filter((d) =>
+                  row.enabledDisciplines.includes(d.id)
                 );
                 return (
                   <div key={row.playerName} className={`rank-card ${rankClass}`}>
@@ -425,7 +500,9 @@ export const TournamentBoardView: React.FC<TournamentBoardViewProps> = ({
                           <div className="rank-player-sub">
                             <span>{row.competitionClass}</span>
                             <span>・</span>
-                            <span>{row.summary.completedCount}/5種目</span>
+                            <span>
+                              {row.summary.completedCount}/{row.expectedCount}種目
+                            </span>
                             {row.summary.wlcTargetReached && (
                               <span className="wlc-mini-badge">★1200+</span>
                             )}
@@ -451,9 +528,14 @@ export const TournamentBoardView: React.FC<TournamentBoardViewProps> = ({
                       </div>
                     </div>
 
-                    {/* 5種目ミニスコアグリッド（横スクロール不要の5列） */}
-                    <div className="mini-score-grid">
-                      {DISCIPLINE_LIST.map((d) => {
+                    {/* 実施種目ミニスコアグリッド */}
+                    <div
+                      className="mini-score-grid"
+                      style={{
+                        gridTemplateColumns: `repeat(${Math.max(1, playerDiscMetas.length)}, minmax(0, 1fr))`,
+                      }}
+                    >
+                      {playerDiscMetas.map((d) => {
                         const cell = row.summary.scoresByDiscipline[d.id];
                         const rec = cell.record;
                         const isLinkedZero = Boolean(cell.linkedZeroNote);
@@ -497,7 +579,12 @@ export const TournamentBoardView: React.FC<TournamentBoardViewProps> = ({
           {subMode === 'progress' && activeDiscStat && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
               {/* 種目切替ピル */}
-              <div className="disc-pill-bar">
+              <div
+                className="disc-pill-bar"
+                style={{
+                  gridTemplateColumns: `repeat(${Math.max(1, board.disciplineStats.length)}, minmax(0, 1fr))`,
+                }}
+              >
                 {board.disciplineStats.map((stat) => (
                   <button
                     key={stat.discipline}
@@ -571,7 +658,9 @@ export const TournamentBoardView: React.FC<TournamentBoardViewProps> = ({
                   </span>
                 </div>
                 <div className="order-list">
-                  {board.rowsByOrder.map((row, idx) => {
+                  {board.rowsByOrder
+                    .filter((row) => row.enabledDisciplines.includes(activeDiscStat.discipline))
+                    .map((row, idx) => {
                     const cell = row.summary.scoresByDiscipline[activeDiscStat.discipline];
                     const rec = cell.record;
                     const isNext =
@@ -670,12 +759,17 @@ export const TournamentBoardView: React.FC<TournamentBoardViewProps> = ({
                 </div>
               </div>
 
-              {/* 5種目の部門賞（現在1位）サマリーバー */}
+              {/* 実施種目の部門賞（現在1位）サマリーバー */}
               {Object.values(board.disciplineLeaders).some(Boolean) && (
                 <div className="dept-leaders-bar" aria-label="種目別トップ（部門賞）">
                   <div className="dept-leaders-title">🏅 種目別トップ（部門賞）</div>
-                  <div className="dept-leaders-grid">
-                    {DISCIPLINE_LIST.map((d) => {
+                  <div
+                    className="dept-leaders-grid"
+                    style={{
+                      gridTemplateColumns: `repeat(${Math.max(1, activeDisciplineMetas.length)}, minmax(0, 1fr))`,
+                    }}
+                  >
+                    {activeDisciplineMetas.map((d) => {
                       const leader = board.disciplineLeaders[d.id];
                       const winnerLabel = leader
                         ? leader.winners.length > 1
@@ -704,7 +798,7 @@ export const TournamentBoardView: React.FC<TournamentBoardViewProps> = ({
                     <tr>
                       <th>順</th>
                       <th className="sticky-col">選手</th>
-                      {DISCIPLINE_LIST.map((d) => (
+                      {activeDisciplineMetas.map((d) => (
                         <th key={d.id}>{d.shortName}</th>
                       ))}
                       <th>合計</th>
@@ -749,7 +843,16 @@ export const TournamentBoardView: React.FC<TournamentBoardViewProps> = ({
                             {row.startOrder !== null ? `#${row.startOrder} ` : ''}
                             {row.playerName}
                           </td>
-                          {DISCIPLINE_LIST.map((d) => {
+                          {activeDisciplineMetas.map((d) => {
+                            if (!row.enabledDisciplines.includes(d.id)) {
+                              return (
+                                <td key={d.id} className="num-cell">
+                                  <span className="matrix-cell-na" title="このクラスでは対象外">
+                                    ·
+                                  </span>
+                                </td>
+                              );
+                            }
                             const cell = row.summary.scoresByDiscipline[d.id];
                             const rec = cell.record;
                             const isZeroed = Boolean(

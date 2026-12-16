@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ALL_DISCIPLINE_IDS,
   ChainFittingInput,
   CombinedCutsInput,
   CompetitionClass,
@@ -12,6 +13,7 @@ import {
   ScoreRecord,
   SyncState,
   TeamSyncConfig,
+  TournamentEventConfig,
 } from './types/jlc';
 import {
   calculateDisciplineScore,
@@ -24,6 +26,7 @@ import {
   findSessionRecord,
   generateRecordId,
   getDisciplineName,
+  getEnabledDisciplinesForClass,
   getTodayIsoDate,
   isPlayerParticipating,
   loadAllRecords,
@@ -32,10 +35,12 @@ import {
   loadLastProfile,
   loadPendingSyncIds,
   loadSyncConfig,
+  loadTournamentEventConfig,
   saveEditModeEnabled,
   saveGuideDismissed,
   saveLastProfile,
   saveSyncConfig,
+  saveTournamentEventConfig,
   setPlayersParticipation,
   swapPlayerStartOrder,
   syncPlayersFromRecords,
@@ -60,6 +65,7 @@ import { FloatingScoreBar } from './components/FloatingScoreBar';
 import { StopwatchModal } from './components/StopwatchModal';
 import { PlayerQuickModal } from './components/PlayerQuickModal';
 import { EntrySelectModal } from './components/EntrySelectModal';
+import { ClassDisciplinesModal } from './components/ClassDisciplinesModal';
 import { ScoreDetailModal } from './components/ScoreDetailModal';
 import { TournamentBoardView } from './components/TournamentBoardView';
 import { FellingForm } from './components/forms/FellingForm';
@@ -138,9 +144,12 @@ export const App: React.FC = () => {
   // アプリ全体の入力 ON / OFF（初回は必ず false=OFF、以降は前回状態を引き継ぐ）
   const [editMode, setEditMode] = useState<boolean>(() => loadEditModeEnabled());
 
-  // 選手マスタ・記録・同期状態
+  // 選手マスタ・記録・競技設定・同期状態
   const [records, setRecords] = useState<ScoreRecord[]>(initialRecords);
   const [players, setPlayers] = useState<PlayerProfile[]>(initialPlayers);
+  const [eventConfig, setEventConfig] = useState<TournamentEventConfig>(() =>
+    loadTournamentEventConfig()
+  );
   const [syncConfig, setSyncConfig] = useState<TeamSyncConfig>(() => loadSyncConfig());
   const [syncState, setSyncState] = useState<SyncState>(() =>
     typeof navigator !== 'undefined' && !navigator.onLine ? 'offline' : 'idle'
@@ -197,6 +206,7 @@ export const App: React.FC = () => {
   const [stopwatchOpen, setStopwatchOpen] = useState<boolean>(false);
   const [playerModalOpen, setPlayerModalOpen] = useState<boolean>(false);
   const [entryModalOpen, setEntryModalOpen] = useState<boolean>(false);
+  const [disciplinesModalOpen, setDisciplinesModalOpen] = useState<boolean>(false);
   const [editingPlayer, setEditingPlayer] = useState<PlayerProfile | null>(null);
   const [detailRecord, setDetailRecord] = useState<ScoreRecord | null>(null);
   const [guideDismissed, setGuideDismissed] = useState<boolean>(() => loadGuideDismissed());
@@ -290,6 +300,9 @@ export const App: React.FC = () => {
             '';
           if (firstActive) {
             setPlayerName((prev) => prev || firstActive);
+          }
+          if (res.eventConfig) {
+            setEventConfig(res.eventConfig);
           }
           setPendingCount(loadPendingSyncIds().length);
           setSyncState('synced');
@@ -388,6 +401,30 @@ export const App: React.FC = () => {
 
     return () => window.clearInterval(timer);
   }, [syncConfig.gasUrl, syncConfig.autoRefreshSec, runSync]);
+
+  const enabledDisciplinesForInput = useMemo(
+    () =>
+      IS_TOURNAMENT
+        ? getEnabledDisciplinesForClass(eventConfig, competitionClass)
+        : ALL_DISCIPLINE_IDS,
+    [eventConfig, competitionClass]
+  );
+
+  const visibleDisciplineTabs = useMemo(
+    () => DISCIPLINE_LIST.filter((d) => enabledDisciplinesForInput.includes(d.id)),
+    [enabledDisciplinesForInput]
+  );
+
+  // クラスの競技設定変更等で現在の種目が対象外になったら先頭種目へ自動調整
+  useEffect(() => {
+    if (!IS_TOURNAMENT) return;
+    if (!enabledDisciplinesForInput.includes(activeDiscipline)) {
+      const nextDisc = enabledDisciplinesForInput[0] ?? 'felling';
+      setActiveDiscipline(nextDisc);
+      loadSessionIntoForm(playerName, date, nextDisc);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [enabledDisciplinesForInput, activeDiscipline]);
 
   const currentResult = useMemo(
     () => calculateDisciplineScore(activeDiscipline, currentPayload),
@@ -554,20 +591,28 @@ export const App: React.FC = () => {
         'group' in currentPayload ? (currentPayload as ChainFittingInput).group : 1,
     });
 
-    // 次の選手（この種目がまだ未入力の人を優先、いなければ次の順）を案内
+    // 次の選手（この種目が対象かつまだ未入力の人を優先、いなければ対象内の次の順）を案内
     let nextCandidate: string | null = null;
-    if (scoringPlayers.length >= 2) {
-      const curIdx = scoringPlayers.findIndex((p) => p.name === cleanName);
+    const eligibleScoringPlayers = IS_TOURNAMENT
+      ? scoringPlayers.filter((p) =>
+          getEnabledDisciplinesForClass(eventConfig, p.competitionClass).includes(
+            activeDiscipline
+          )
+        )
+      : scoringPlayers;
+    if (eligibleScoringPlayers.length >= 2) {
+      const curIdx = eligibleScoringPlayers.findIndex((p) => p.name === cleanName);
       const start = curIdx >= 0 ? curIdx : -1;
-      for (let offset = 1; offset < scoringPlayers.length; offset++) {
-        const cand = scoringPlayers[(start + offset) % scoringPlayers.length];
+      for (let offset = 1; offset < eligibleScoringPlayers.length; offset++) {
+        const cand = eligibleScoringPlayers[(start + offset) % eligibleScoringPlayers.length];
         if (!findSessionRecord(nextList, cand.name, date, activeDiscipline)) {
           nextCandidate = cand.name;
           break;
         }
       }
       if (!nextCandidate && curIdx >= 0) {
-        nextCandidate = scoringPlayers[(curIdx + 1) % scoringPlayers.length].name;
+        nextCandidate =
+          eligibleScoringPlayers[(curIdx + 1) % eligibleScoringPlayers.length].name;
       }
     }
 
@@ -764,6 +809,16 @@ export const App: React.FC = () => {
     const nextPlayers = autoAssignParticipatingStartOrders();
     setPlayers(nextPlayers);
     showToast('出場中のメンバーに #1〜 の出走順を振りました');
+    if (IS_TOURNAMENT && syncConfig.gasUrl && syncConfig.autoSync && navigator.onLine) {
+      void runSync(syncConfig);
+    }
+  };
+
+  const handleSaveEventConfig = (next: TournamentEventConfig) => {
+    if (isViewerOnly) return;
+    const saved = saveTournamentEventConfig(next, true);
+    setEventConfig(saved);
+    showToast('クラス別の実施競技を更新しました');
     if (IS_TOURNAMENT && syncConfig.gasUrl && syncConfig.autoSync && navigator.onLine) {
       void runSync(syncConfig);
     }
@@ -973,6 +1028,7 @@ export const App: React.FC = () => {
           <TournamentBoardView
             records={records}
             players={players}
+            eventConfig={eventConfig}
             defaultDate={date}
             todayDate={initialDate}
             totalRegisteredPlayers={players.length}
@@ -992,6 +1048,7 @@ export const App: React.FC = () => {
             onInspectRecord={(rec) => setDetailRecord(rec)}
             onOpenSettings={() => setActiveTab('settings')}
             onOpenEntrySelect={() => setEntryModalOpen(true)}
+            onOpenDisciplinesConfig={() => setDisciplinesModalOpen(true)}
           />
         )}
 
@@ -1074,9 +1131,16 @@ export const App: React.FC = () => {
               onChangeClass={setCompetitionClass}
             />
 
-            {/* 5種目切替タブ（閲覧中でも自由切替可） */}
-            <div className="discipline-tabs" role="tablist" aria-label="競技種目選択">
-              {DISCIPLINE_LIST.map((d) => {
+            {/* 実施競技切替タブ（閲覧中でも自由切替可） */}
+            <div
+              className="discipline-tabs"
+              role="tablist"
+              aria-label="競技種目選択"
+              style={{
+                gridTemplateColumns: `repeat(${Math.max(1, visibleDisciplineTabs.length)}, minmax(0, 1fr))`,
+              }}
+            >
+              {visibleDisciplineTabs.map((d) => {
                 const done = Boolean(findSessionRecord(records, playerName, date, d.id));
                 return (
                   <button
@@ -1166,6 +1230,7 @@ export const App: React.FC = () => {
           <SummaryView
             records={records}
             players={players}
+            eventConfig={IS_TOURNAMENT ? eventConfig : undefined}
             defaultPlayerName={playerName}
             defaultDate={date}
             todayDate={initialDate}
@@ -1195,6 +1260,7 @@ export const App: React.FC = () => {
             isViewerOnly={isViewerOnly}
             pendingSyncCount={pendingCount}
             syncConfig={syncConfig}
+            eventConfig={IS_TOURNAMENT ? eventConfig : undefined}
             onUpdateSyncConfig={(cfg) => {
               saveSyncConfig(cfg);
               setSyncConfig(cfg);
@@ -1206,11 +1272,15 @@ export const App: React.FC = () => {
               setPendingCount(loadPendingSyncIds().length);
             }}
             onPlayersReplaced={(nextPlayers) => setPlayers(nextPlayers)}
+            onEventConfigReplaced={setEventConfig}
             onOpenNewPlayer={() => {
               setEditingPlayer(null);
               setPlayerModalOpen(true);
             }}
             onOpenEntrySelect={() => setEntryModalOpen(true)}
+            onOpenDisciplinesConfig={
+              IS_TOURNAMENT ? () => setDisciplinesModalOpen(true) : undefined
+            }
             onEditPlayer={(pl) => {
               setEditingPlayer(pl);
               setPlayerModalOpen(true);
@@ -1291,6 +1361,16 @@ export const App: React.FC = () => {
             setEditingPlayer(null);
             setPlayerModalOpen(true);
           }}
+        />
+      )}
+
+      {/* クラス別 実施競技設定モーダル（大会用） */}
+      {IS_TOURNAMENT && (
+        <ClassDisciplinesModal
+          open={disciplinesModalOpen && !isViewerOnly}
+          config={eventConfig}
+          onClose={() => setDisciplinesModalOpen(false)}
+          onSave={handleSaveEventConfig}
         />
       )}
 

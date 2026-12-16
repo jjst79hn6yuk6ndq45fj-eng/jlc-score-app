@@ -14,6 +14,7 @@
 
 var SHEET_NAME = 'JLCスコア記録';
 var PLAYERS_SHEET_NAME = 'JLC選手名簿';
+var CONFIG_SHEET_NAME = 'JLC大会設定';
 
 // 閲覧用の合言葉（選手・観客も使うため空文字 '' でも可。設定時は閲覧リンクにも含まれます）
 var VIEWER_PASSCODE = '';
@@ -51,6 +52,8 @@ var PLAYER_HEADERS = [
   'JSONデータ',
 ];
 
+var CONFIG_HEADERS = ['キー', '更新日時', 'JSONデータ'];
+
 function getOrCreateSheet_() {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
   var sheet = ss.getSheetByName(SHEET_NAME);
@@ -71,6 +74,18 @@ function getOrCreatePlayersSheet_() {
     sheet.getRange(1, 1, 1, PLAYER_HEADERS.length).setValues([PLAYER_HEADERS]);
     sheet.setFrozenRows(1);
     sheet.getRange(1, 1, 1, PLAYER_HEADERS.length).setFontWeight('bold').setBackground('#1e4d34').setFontColor('#ffffff');
+  }
+  return sheet;
+}
+
+function getOrCreateConfigSheet_() {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var sheet = ss.getSheetByName(CONFIG_SHEET_NAME);
+  if (!sheet) {
+    sheet = ss.insertSheet(CONFIG_SHEET_NAME);
+    sheet.getRange(1, 1, 1, CONFIG_HEADERS.length).setValues([CONFIG_HEADERS]);
+    sheet.setFrozenRows(1);
+    sheet.getRange(1, 1, 1, CONFIG_HEADERS.length).setFontWeight('bold').setBackground('#0f2447').setFontColor('#ffffff');
   }
   return sheet;
 }
@@ -196,10 +211,25 @@ function doGet(e) {
         }
       }
     }
+    var eventConfig = null;
+    var cfgSheet = getOrCreateConfigSheet_();
+    var cLastRow = cfgSheet.getLastRow();
+    if (cLastRow >= 2) {
+      var cRows = cfgSheet.getRange(2, 1, cLastRow - 1, CONFIG_HEADERS.length).getValues();
+      for (var ci = 0; ci < cRows.length; ci++) {
+        if (String(cRows[ci][0] || '').trim() === 'eventConfig' && cRows[ci][2]) {
+          try {
+            eventConfig = JSON.parse(cRows[ci][2]);
+          } catch (parseErr3) {}
+          break;
+        }
+      }
+    }
     return jsonResponse_({
       ok: true,
       records: records,
       players: players,
+      eventConfig: eventConfig,
       writeProtected: Boolean(EDITOR_PASSCODE),
       serverTime: new Date().toISOString(),
     });
@@ -325,6 +355,38 @@ function doPost(e) {
       }
       if (appendPlayers.length > 0) {
         pSheet.getRange(pSheet.getLastRow() + 1, 1, appendPlayers.length, PLAYER_HEADERS.length).setValues(appendPlayers);
+      }
+    }
+
+    // クラス別実施競技設定の同期（存在する場合）
+    var incomingConfig = body.eventConfig;
+    if (incomingConfig && incomingConfig.classDisciplines) {
+      var cfgSheet = getOrCreateConfigSheet_();
+      var cLast = cfgSheet.getLastRow();
+      var targetCfgRow = null;
+      var existingCfgTime = 0;
+      if (cLast >= 2) {
+        var cfgRows = cfgSheet.getRange(2, 1, cLast - 1, CONFIG_HEADERS.length).getValues();
+        for (var cIdx = 0; cIdx < cfgRows.length; cIdx++) {
+          if (String(cfgRows[cIdx][0] || '').trim() === 'eventConfig') {
+            targetCfgRow = cIdx + 2;
+            existingCfgTime = toTimeMs_(cfgRows[cIdx][1]);
+            break;
+          }
+        }
+      }
+      var incomingCfgTime = toTimeMs_(incomingConfig.updatedAt);
+      if (!existingCfgTime || incomingCfgTime >= existingCfgTime) {
+        var cfgRowData = [
+          'eventConfig',
+          incomingConfig.updatedAt || new Date().toISOString(),
+          JSON.stringify(incomingConfig),
+        ];
+        if (targetCfgRow) {
+          cfgSheet.getRange(targetCfgRow, 1, 1, CONFIG_HEADERS.length).setValues([cfgRowData]);
+        } else {
+          cfgSheet.getRange(cfgSheet.getLastRow() + 1, 1, 1, CONFIG_HEADERS.length).setValues([cfgRowData]);
+        }
       }
     }
 

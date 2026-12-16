@@ -1,16 +1,23 @@
 import React, { useMemo, useState } from 'react';
 import {
+  ALL_DISCIPLINE_IDS,
   DISCIPLINE_LIST,
   DisciplineId,
   PlayerProfile,
   ScoreRecord,
+  TournamentEventConfig,
 } from '../types/jlc';
 import { calculateCombinedSummary } from '../scoring/calculate';
-import { formatSummaryForShare, getKnownPlayerNames } from '../storage/repository';
+import {
+  formatSummaryForShare,
+  getEnabledDisciplinesForClass,
+  getKnownPlayerNames,
+} from '../storage/repository';
 
 interface SummaryViewProps {
   records: ScoreRecord[];
   players?: PlayerProfile[];
+  eventConfig?: TournamentEventConfig;
   defaultPlayerName: string;
   defaultDate: string;
   todayDate: string;
@@ -19,10 +26,11 @@ interface SummaryViewProps {
   onInspectRecord?: (record: ScoreRecord) => void;
 }
 
-/** 選手 × 日付単位で5種目を自動合算して表示する総合スコアシート */
+/** 選手 × 日付単位で対象種目を自動合算して表示する総合スコアシート */
 export const SummaryView: React.FC<SummaryViewProps> = ({
   records,
   players = [],
+  eventConfig,
   defaultPlayerName,
   defaultDate,
   todayDate,
@@ -87,8 +95,33 @@ export const SummaryView: React.FC<SummaryViewProps> = ({
     [records, selectedPlayer, targetDate]
   );
 
-  const summary = useMemo(() => calculateCombinedSummary(sessionRecords), [sessionRecords]);
   const sampleRec = sessionRecords[0];
+  const playerProfile = useMemo(() => {
+    const targetName = (selectedPlayer || sampleRec?.playerName || '').trim().toLowerCase();
+    if (!targetName) return undefined;
+    return players.find((p) => !p.deleted && p.name.trim().toLowerCase() === targetName);
+  }, [players, selectedPlayer, sampleRec?.playerName]);
+
+  const targetClass =
+    sampleRec?.competitionClass ?? playerProfile?.competitionClass ?? 'プロフェッショナル';
+
+  const enabledDisciplines = useMemo(
+    () =>
+      eventConfig
+        ? getEnabledDisciplinesForClass(eventConfig, targetClass)
+        : ALL_DISCIPLINE_IDS,
+    [eventConfig, targetClass]
+  );
+
+  const visibleDisciplineMetas = useMemo(
+    () => DISCIPLINE_LIST.filter((d) => enabledDisciplines.includes(d.id)),
+    [enabledDisciplines]
+  );
+
+  const summary = useMemo(
+    () => calculateCombinedSummary(sessionRecords, enabledDisciplines),
+    [sessionRecords, enabledDisciplines]
+  );
   const wlcProgressPct = Math.min(100, Math.round((summary.totalScore / 1200) * 100));
 
   const handleCopyText = async () => {
@@ -96,8 +129,9 @@ export const SummaryView: React.FC<SummaryViewProps> = ({
       selectedPlayer || sampleRec?.playerName || '',
       targetDate,
       sampleRec?.eventName || '練習',
-      sampleRec?.competitionClass || 'プロフェッショナル',
-      summary
+      targetClass,
+      summary,
+      enabledDisciplines
     );
     try {
       await navigator.clipboard.writeText(text);
@@ -111,7 +145,9 @@ export const SummaryView: React.FC<SummaryViewProps> = ({
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
       <div className="card no-print">
-        <div className="card-title">🏆 総合スコアシート（5種目合算）</div>
+        <div className="card-title">
+          🏆 総合スコアシート（{enabledDisciplines.length}種目合算）
+        </div>
         <div className="field-grid stack-mobile">
           <label className="field">
             <span className="field-label">選手を選択</span>
@@ -184,7 +220,7 @@ export const SummaryView: React.FC<SummaryViewProps> = ({
             </div>
           </div>
           <span className="chip" style={{ background: 'rgba(255,255,255,0.2)', color: '#fff' }}>
-            {summary.completedCount} / 5種目
+            {summary.completedCount} / {enabledDisciplines.length}種目
           </span>
         </div>
 
@@ -198,13 +234,17 @@ export const SummaryView: React.FC<SummaryViewProps> = ({
           </span>
         </div>
 
-        <div className="progress-track">
-          <div className="progress-fill" style={{ width: `${wlcProgressPct}%` }} />
-        </div>
-        <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.76rem', opacity: 0.92 }}>
-          <span>WLC代表目安 1,200点まで：{Math.max(0, 1200 - summary.totalScore)}点</span>
-          <span>{summary.wlcTargetReached ? '★ 1,200点ライン達成' : `${wlcProgressPct}%`}</span>
-        </div>
+        {enabledDisciplines.length === 5 && (
+          <>
+            <div className="progress-track">
+              <div className="progress-fill" style={{ width: `${wlcProgressPct}%` }} />
+            </div>
+            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.76rem', opacity: 0.92 }}>
+              <span>WLC代表目安 1,200点まで：{Math.max(0, 1200 - summary.totalScore)}点</span>
+              <span>{summary.wlcTargetReached ? '★ 1,200点ライン達成' : `${wlcProgressPct}%`}</span>
+            </div>
+          </>
+        )}
       </div>
 
       {summary.chainZeroedByLaterEvent && (
@@ -224,7 +264,7 @@ export const SummaryView: React.FC<SummaryViewProps> = ({
           {readOnly ? '種目別の得点明細（タップで詳細）' : '種目別の得点明細（タップで入力・修正）'}
         </div>
         <div className="breakdown-list">
-          {DISCIPLINE_LIST.map((meta) => {
+          {visibleDisciplineMetas.map((meta) => {
             const item = summary.scoresByDiscipline[meta.id];
             const rec = item.record;
             const clickable = !readOnly || Boolean(rec);
